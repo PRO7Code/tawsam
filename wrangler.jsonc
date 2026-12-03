@@ -9,9 +9,9 @@
   "assets": { "directory": "./public", "binding": "ASSETS" },
   "observability": { "enabled": true },
 
-  // Create with: wrangler d1 create tawsam-core   then paste the id below.
+  // tawsam-core created 2026-12-03 (EEUR), migration 0001 applied.
   "d1_databases": [
-    { "binding": "DB", "database_name": "tawsam-core", "database_id": "REPLACE_WITH_D1_ID", "migrations_dir": "migrations" }
+    { "binding": "DB", "database_name": "tawsam-core", "database_id": "593bdf63-8e79-4974-bb7b-1c4128957886", "migrations_dir": "migrations" }
   ],
 
   "vars": {
