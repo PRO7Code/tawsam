@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>توسام · فحص الإشارات (نسخة اختبار)</title>
+<meta name="description" content="فحص حقيقي محدود لموقع نشاطك: كل نتيجة بمصدرها وتاريخها وتصنيفها.">
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&family=IBM+Plex+Sans+Arabic:wght@400;600&family=Readex+Pro:wght@500;600&display=swap">
+<link rel="stylesheet" href="/tokens.css">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="bar">
+  <span class="mark" aria-label="توسام"><span class="mark-ar">توسام</span><span class="mark-dot" aria-hidden="true"></span></span>
+  <span class="badge">نسخة اختبار داخلية · المرحلة 0ب</span>
+</header>
+
+<main>
+  <section class="hero" id="hero">
+    <h1>ماذا يرى عميلك حين يبحث عنك؟</h1>
+    <p class="lead">أدخل رابط موقعك أو متجرك أو تطبيقك. نقرأ ما هو منشور علنًا، ونعرض كل نتيجة بمصدرها وتاريخها.</p>
+    <form id="scan-form" class="scan" autocomplete="off">
+      <label class="field">
+        <span>رابط النشاط أو اسمه</span>
+        <input id="input" name="input" required placeholder="مثال: example.sa أو رابط App Store" inputmode="url">
+      </label>
+      <label class="field optional">
+        <span>عبارة قطاعك ومدينتك <em>(اختياري، لمعرفة من يظهر قبلك)</em></span>
+        <input id="sector" name="sector" placeholder="مثال: محمصة قهوة بريدة">
+      </label>
+      <div id="turnstile"></div>
+      <button class="btn tw-cut" type="submit" id="go">ابدأ الفحص</button>
+    </form>
+    <p class="fine">الفحص مجاني ومحدود. لا نطلب هاتفك. لا نتجاوز حماية المواقع، ولا نعرض أرقامًا عن مبيعات أي نشاط.</p>
+  </section>
+
+  <section id="live" class="live" hidden aria-live="polite">
+    <div class="steps" id="steps">
+      <div class="step" data-step="signal"><b>الإشارة</b><span>قراءة ما هو منشور</span></div>
+      <div class="step" data-step="evidence"><b>الأدلة</b><span>مؤكد · تقديري · غير متاح</span></div>
+      <div class="step" data-step="point"><b>نقطة الحسم</b><span>الفرصة ذات الأولوية</span></div>
+    </div>
+    <p class="status" id="status"></p>
+    <div id="choose" hidden></div>
+    <div class="cards" id="cards"></div>
+  </section>
+
+  <section id="decision" class="decision" hidden>
+    <h2>نقطة الحسم</h2>
+    <div id="top"></div>
+    <details id="others"><summary>فرص أخرى رصدها الفحص</summary><ol id="others-list"></ol></details>
+
+    <div class="previews">
+      <article class="preview">
+        <h3>غرفة القرار <span class="tag">معاينة</span></h3>
+        <p>داخل مجلس توسام تصبح هذه الفرصة ملف قرار: بدائل مقترحة، ثم اعتمادك، ومسؤول، وموعد.</p>
+        <p class="muted">البدائل يقترحها المحلل بعد التقرير الكامل؛ لا نعرض بدائل مخترعة هنا.</p>
+      </article>
+      <article class="preview">
+        <h3>غرفة الأثر <span class="tag">معاينة</span></h3>
+        <p>هذا خط الأساس من فحص اليوم. بعد القرار نقيس عليه:</p>
+        <table id="baseline"><thead><tr><th>المؤشر</th><th>اليوم</th><th>المصدر</th></tr></thead><tbody></tbody></table>
+        <p class="muted">الهدف يُحدد معك؛ لا نتوقع نتائج.</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="next" class="next" hidden>
+    <h2>احفظ القراءة أو أرسلها لمديرك</h2>
+    <form id="lead-form">
+      <label class="field"><span>بريدك</span><input type="email" name="email" required></label>
+      <label class="field optional"><span>بريد مديرك <em>(اختياري)</em></span><input type="email" name="shareWith"></label>
+      <label class="field optional"><span>اسم الجهة <em>(اختياري)</em></span><input name="company"></label>
+      <label class="check"><input type="checkbox" name="consentPrivacy" required> أوافق على <a href="/trust">سياسة الخصوصية</a> لحفظ هذه القراءة.</label>
+      <label class="check"><input type="checkbox" name="consentFollowup"> أرسلوا لي «ماذا تغيّر» بعد 30 يومًا.</label>
+      <button class="btn tw-cut" type="submit">احفظ القراءة</button>
+    </form>
+    <p id="lead-msg" class="status"></p>
+    <div class="offers">
+      <a class="offer" href="/report" data-intent="viewedReport"><b>التقرير الاستخباراتي</b><span>تحليل أعمق لنشاطك ومنافسيك بإشراف بشري</span></a>
+      <a class="offer" href="/pricing" data-intent="viewedPricing"><b>الأسعار والباقات</b><span>التأسيس والاشتراك</span></a>
+      <a class="offer" href="/enterprise" data-intent="requestedEnterprise"><b>توسام للمؤسسات</b><span>عدة علامات أو فروع</span></a>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">توسام — نرى الإشارة. نحسم القرار. نقيس الأثر.</footer>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+{
+  // TAWSAM — Phase 0b scan prototype. Development runs on workers.dev only.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tawsam-scan-dev",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+  "observability": { "enabled": true },
+
+  // Create with: wrangler d1 create tawsam-core   then paste the id below.
+  "d1_databases": [
+    { "binding": "DB", "database_name": "tawsam-core", "database_id": "REPLACE_WITH_D1_ID", "migrations_dir": "migrations" }
+  ],
+
+  "vars": {
+    "SCANS_PER_VISITOR_PER_DAY": "3",
+    "SCANS_GLOBAL_PER_DAY": "300"
+  }
+
+  // Secrets (wrangler secret put NAME) — none are required to start:
+  //   PAGESPEED_API_KEY   free Google key (raises PageSpeed quota)
+  //   SERPER_API_KEY      paid, enables name search + visibility/competitors (owner approval required)
+  //   TURNSTILE_SECRET + var TURNSTILE_SITE_KEY   bot protection before public launch
+  //   IP_SALT             random string used to hash visitor IPs
+  // Internal alert e-mail (optional, needs Cloudflare Email Routing with a verified destination):
+  //   "send_email": [{ "name": "ALERTS", "destination_address": "you@example.com" }]
+  //   vars ALERT_TO, ALERT_FROM
+}

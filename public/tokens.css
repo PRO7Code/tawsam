@@ -1,0 +1,27 @@
+/* TAWSAM Motion & Spatial Design System — tokens (copied unchanged from PRO7Code/Tawsam-edu/tokens/tokens.css) */
+:root{
+  --tw-paper:#F3F3EF; --tw-sheet:#FFFFFF; --tw-ink:#14161A; --tw-ink-2:#1E2126;
+  --tw-void:#0B0C0F; --tw-slab:#2A2E35;
+  --tw-muted:#5C616A; --tw-muted-2:#9AA0A9; --tw-hair:#D6D6CE; --tw-hair-dark:#30343B;
+  --tw-amber:#E2A21D; --tw-amber-text:#8A5A00; --tw-amber-glow:#FFD58A;
+
+  --tw-font-display:'Readex Pro',system-ui,sans-serif;
+  --tw-font-text:'IBM Plex Sans Arabic','Readex Pro',system-ui,sans-serif;
+  --tw-font-mono:'IBM Plex Mono',ui-monospace,monospace;
+
+  --tw-ease-standard:cubic-bezier(.45,0,.2,1);
+  --tw-ease-enter:cubic-bezier(.16,1,.3,1);
+  --tw-ease-travel:cubic-bezier(.65,0,.35,1);
+  --tw-ease-exit:cubic-bezier(.7,0,.84,0);
+
+  --tw-dur-instant:120ms; --tw-dur-quick:200ms; --tw-dur-base:320ms; --tw-dur-deliberate:600ms;
+  --tw-still-l1:600ms; --tw-still-l2:300ms; --tw-stagger:40ms;
+
+  --tw-cut-deg:51.34deg;          /* the only diagonal in the system (slope 0.8) */
+  --tw-cut-k:.8;
+}
+@media (prefers-reduced-motion:reduce){
+  :root{ --tw-dur-instant:0ms; --tw-dur-quick:0ms; --tw-dur-base:0ms; --tw-dur-deliberate:0ms; --tw-still-l1:0ms; --tw-still-l2:0ms; --tw-stagger:0ms; }
+}
+/* the 51° cut, reusable on buttons and tags (bottom-left corner, RTL-aware) */
+.tw-cut{clip-path:polygon(0 0,100% 0,100% 100%,14px 100%,0 calc(100% - 17.5px))}

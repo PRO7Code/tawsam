@@ -1,0 +1,11 @@
+sector,input,sector_query,notes
+# Phase 0b test set: 20 real Saudi businesses across at least 4 sectors. The first five are known projects; fill in the rest.
+retail,girma.store,محمصة قهوة بريدة,store (Salla/Zid?)
+retail,kaffary.com,سجاد الرياض,group site
+retail,highpoint.sa,,Kaffary group brand
+organization,tennissaudi.sa,الاتحاد السعودي للتنس,federation
+education,anan.edu.sa,مركز تدريب قدرات القصيم,training academy
+# app-only business (paste its App Store link):
+# apps,https://apps.apple.com/sa/app/...,,
+# restaurants / cafes:
+# restaurants,...,مطعم بريدة,
