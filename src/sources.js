@@ -48,17 +48,84 @@ export async function appStoreLookup(id) {
 }
 
 // Google results via Serper (paid, low cost). Disabled unless SERPER_API_KEY is set.
-export async function webSearch(query, env, num = 10) {
+async function serper(path, body, env) {
   if (!env.SERPER_API_KEY) return null;
-  const res = await fetch('https://google.serper.dev/search', {
+  const res = await fetch(`https://google.serper.dev/${path}`, {
     method: 'POST',
     headers: { 'X-API-KEY': env.SERPER_API_KEY, 'content-type': 'application/json' },
-    body: JSON.stringify({ q: query, gl: 'sa', hl: 'ar', num }),
+    body: JSON.stringify({ gl: 'sa', hl: 'ar', ...body }),
     signal: AbortSignal.timeout(12_000),
   });
   if (!res.ok) return null;
-  const j = await res.json();
-  return (j.organic || []).map((r) => ({ title: r.title, link: r.link, snippet: r.snippet, position: r.position }));
+  return res.json();
+}
+
+export async function webSearchRaw(query, env, num = 10) {
+  const j = await serper('search', { q: query, num }, env);
+  if (!j) return null;
+  return {
+    organic: (j.organic || []).map((r) => ({ title: r.title, link: r.link, snippet: r.snippet, position: r.position })),
+    related: (j.relatedSearches || []).map((r) => r.query).filter(Boolean),
+  };
+}
+
+export async function webSearch(query, env, num = 10) {
+  const r = await webSearchRaw(query, env, num);
+  return r ? r.organic : null;
+}
+
+const AR_DIGITS = { '٠': '0', '١': '1', '٢': '2', '٣': '3', '٤': '4', '٥': '5', '٦': '6', '٧': '7', '٨': '8', '٩': '9', '٫': '.', '٬': ',' };
+
+export function parsePrice(text) {
+  if (typeof text === 'number') return Number.isFinite(text) ? text : null;
+  if (!text) return null;
+  const t = String(text).replace(/[٠-٩٫٬]/g, (c) => AR_DIGITS[c]);
+  const m = t.match(/\d[\d,]*(?:\.\d+)?/);
+  if (!m) return null;
+  const n = Number(m[0].replace(/,/g, ''));
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+// Google Shopping results (all public sellers Google lists, e.g. Amazon, Noon, stores).
+export async function shoppingSearch(query, env) {
+  const j = await serper('shopping', { q: query, num: 20 }, env);
+  if (!j) return null;
+  return (j.shopping || []).map((r) => ({ title: r.title, source: r.source, price: parsePrice(r.price), priceText: r.price, link: r.link }))
+    .filter((r) => r.price != null);
+}
+
+export function hostOf(link) {
+  try { return new URL(link).hostname.replace(/^www\./, ''); } catch { return null; }
+}
+
+// Positions of the client and competitors for each chosen keyword (top 10 only).
+export function keywordMatrix(byKeyword, ownHost, compHosts) {
+  const rows = byKeyword.map(({ keyword, organic }) => {
+    const pos = {};
+    for (const r of organic || []) {
+      const h = hostOf(r.link);
+      if (!h) continue;
+      if (h === ownHost && pos.own == null) pos.own = r.position;
+      for (const c of compHosts) if (h === c && pos[c] == null) pos[c] = r.position;
+    }
+    const comps = Object.fromEntries(compHosts.filter((c) => pos[c] != null).map((c) => [c, pos[c]]));
+    return { keyword, own: pos.own ?? null, competitors: comps };
+  });
+  const has = (r) => Object.keys(r.competitors).length > 0;
+  return {
+    rows,
+    shared: rows.filter((r) => r.own != null && has(r)).map((r) => r.keyword),
+    gaps: rows.filter((r) => r.own == null && has(r)).map((r) => r.keyword),
+    ownOnly: rows.filter((r) => r.own != null && !has(r)).map((r) => r.keyword),
+  };
+}
+
+export function priceStats(prices) {
+  const a = [...prices].sort((x, y) => x - y);
+  if (!a.length) return null;
+  const mid = Math.floor(a.length / 2);
+  const median = a.length % 2 ? a[mid] : (a[mid - 1] + a[mid]) / 2;
+  return { n: a.length, min: a[0], median: Math.round(median * 100) / 100, max: a[a.length - 1] };
 }
 
 const NOT_COMPETITORS = /(^|\.)(google|youtube|facebook|instagram|x|twitter|tiktok|snapchat|linkedin|wikipedia|haraj|amazon|noon|maroof|apple|play\.google)\./i;

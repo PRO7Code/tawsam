@@ -1,7 +1,7 @@
 import { classifyInput, appStoreId, ScanInputError } from './guard.js';
 import { safeFetch, robotsAllows, USER_AGENT } from './fetcher.js';
 import { extractPage, parseSitemapCount, sitemapUrlsFromRobots } from './extract.js';
-import { pageSpeed, appStoreLookup, webSearch, competitorsFromResults } from './sources.js';
+import { pageSpeed, appStoreLookup, webSearch, webSearchRaw, competitorsFromResults, shoppingSearch, keywordMatrix, priceStats, parsePrice, hostOf } from './sources.js';
 import { rankOpportunities, baselineFrom } from './opportunities.js';
 
 // Labels used everywhere: confirmed = read directly from a source now;
@@ -17,7 +17,63 @@ function detectPlatform(html) {
   return null;
 }
 
-export async function* runScan({ input, sectorQuery }, env) {
+
+export function parseKeywords(raw, first) {
+  const out = [];
+  const seen = new Set(first ? [first] : []);
+  for (const k of String(raw || '').split(/[,،\n]+/)) {
+    const t = k.trim().slice(0, 60);
+    if (t && !seen.has(t)) { seen.add(t); out.push(t); }
+    if (out.length >= 4) break;
+  }
+  return out;
+}
+
+function seoSnapshot(x) {
+  return {
+    title: x.title || null,
+    titleLen: x.title ? x.title.length : 0,
+    hasDescription: Boolean(x.description),
+    hasOg: Boolean(x.og.image),
+    h1Count: x.h1.length,
+    schemaTypes: x.schemaTypes.slice(0, 6),
+    mobileViewport: Boolean(x.viewport),
+    noindex: Boolean(x.robotsMeta && /noindex/i.test(x.robotsMeta)),
+  };
+}
+
+// Public homepage of a competitor, read the same respectful way as the client's site.
+async function auditCompetitor(host) {
+  const origin = `https://${host}`;
+  try {
+    let robots = null;
+    try {
+      const r = await safeFetch(`${origin}/robots.txt`, { accept: 'text/plain', maxBytes: 200_000 });
+      if (r.status === 200 && !/text\/html/i.test(r.contentType)) robots = r.body;
+    } catch { /* none */ }
+    if (!robotsAllows(robots, '/')) return { host, status: 'robots' };
+    const p = await safeFetch(`${origin}/`);
+    if (p.status >= 400 || !/html/i.test(p.contentType)) return { host, status: 'blocked', code: p.status };
+    return { host, status: 'ok', ...seoSnapshot(extractPage(p.body, p.url)) };
+  } catch {
+    return { host, status: 'unreachable' };
+  }
+}
+
+async function gatherIntel({ q, extra, ownHost, x, env }) {
+  const kws = q ? [q, ...extra] : [];
+  const searches = await Promise.all(kws.map((k) => webSearchRaw(k, env, 10).catch(() => null)));
+  const first = searches[0] || null;
+  const comps = first ? competitorsFromResults(first.organic, ownHost) : [];
+  const priced = x.products.filter((p) => parsePrice(p.price) != null).slice(0, 2);
+  const [audits, shop] = await Promise.all([
+    Promise.all(comps.slice(0, 3).map((c) => auditCompetitor(c.host))),
+    Promise.all(priced.map((p) => shoppingSearch(p.name, env).catch(() => null))),
+  ]);
+  return { kws, searches, first, comps, audits, priced, shop };
+}
+
+export async function* runScan({ input, sectorQuery, keywords }, env) {
   const started = Date.now();
   let seq = 0;
   const findings = [];
@@ -108,11 +164,16 @@ export async function* runScan({ input, sectorQuery }, env) {
 
   // Start the slowest source (PageSpeed, often 15-40 s) now, in parallel with the rest.
   const psiPromise = pageSpeed(page.url, env).catch(() => null);
+  let intelPromise = null;
 
   yield add('page', { group: 'الموقع', title: 'قراءة الصفحة', value: { status: page.status, ms: page.ms, finalUrl: page.url, redirects: page.hops }, label: 'confirmed', source: page.url });
 
   const x = extractPage(page.body, page.url);
   const platform = detectPlatform(page.body);
+  const q = String(sectorQuery || '').trim().slice(0, 80);
+  const ownHost = url.hostname.replace(/^www\./, '');
+  const hasSearch = Boolean(env.SERPER_API_KEY);
+  if (hasSearch) intelPromise = gatherIntel({ q, extra: parseKeywords(keywords, q), ownHost, x, env }).catch(() => null);
 
   yield add('meta', {
     group: 'البحث', title: 'العنوان والوصف',
@@ -161,21 +222,48 @@ export async function* runScan({ input, sectorQuery }, env) {
     ? add('psi', { group: 'الأداء', title: 'أداء الجوال', value: psi, label: 'confirmed', source: 'Google PageSpeed Insights', note: psi.field ? 'يشمل بيانات مستخدمين حقيقيين من Chrome.' : 'قياس مختبري؛ لا تتوفر بيانات مستخدمين حقيقيين لهذا الموقع.' })
     : add('psi', { group: 'الأداء', title: 'أداء الجوال', value: null, label: 'unavailable', source: 'Google PageSpeed Insights', note: 'تعذر القياس الآن.' });
 
-  // Visibility & potential competitors: needs a sector phrase and an enabled search provider.
-  const q = String(sectorQuery || '').trim().slice(0, 80);
-  if (!q) {
+  const SRC = 'نتائج Google (السعودية) عبر Serper';
+  const intel = intelPromise ? await intelPromise : null;
+  if (!hasSearch) {
+    yield add('competitors', { group: 'المنافسون', title: 'المنافسون المحتملون', value: null, label: 'unavailable', source: 'بحث Google', note: 'مزود البحث غير مفعّل في هذه النسخة.' });
+  } else if (!q) {
     yield add('competitors', { group: 'المنافسون', title: 'المنافسون المحتملون', value: null, label: 'unavailable', source: '—', note: 'أضف عبارة قطاعك ومدينتك (مثل: محمصة قهوة بريدة) لنرى من يظهر قبلك.' });
+  } else if (!intel || !intel.first) {
+    yield add('competitors', { group: 'المنافسون', title: 'المنافسون المحتملون', value: null, label: 'unavailable', source: 'بحث Google', note: 'تعذر البحث الآن.' });
   } else {
-    const results = await webSearch(q, env, 10).catch(() => null);
-    if (!results) {
-      yield add('competitors', { group: 'المنافسون', title: 'المنافسون المحتملون', value: null, label: 'unavailable', source: 'بحث Google', note: 'مزود البحث غير مفعّل في هذه النسخة.' });
-    } else {
-      const own = url.hostname.replace(/^www\./, '');
-      const hit = results.find((r) => { try { return new URL(r.link).hostname.replace(/^www\./, '') === own; } catch { return false; } });
-      yield add('visibility', { group: 'الظهور', title: 'ظهورك في البحث', value: { query: q, position: hit ? hit.position : null }, label: 'confirmed', source: 'نتائج Google (السعودية) عبر Serper', note: 'لحظة الفحص فقط؛ الترتيب يتغير.' });
-      yield add('competitors', { group: 'المنافسون', title: 'المنافسون المحتملون', value: competitorsFromResults(results, own), label: 'estimated', source: 'نتائج Google (السعودية) عبر Serper', note: 'نشاطات تظهر لنفس العبارة؛ ليست بالضرورة منافسين مباشرين.' });
+    const hit = intel.first.organic.find((r) => hostOf(r.link) === ownHost);
+    yield add('visibility', { group: 'الظهور', title: 'ظهورك في البحث', value: { query: q, position: hit ? hit.position : null }, label: 'confirmed', source: SRC, note: 'لحظة الفحص فقط؛ الترتيب يتغير.' });
+    yield add('competitors', { group: 'المنافسون', title: 'المنافسون المحتملون', value: intel.comps, label: 'estimated', source: SRC, note: 'نشاطات تظهر لنفس العبارة؛ ليست بالضرورة منافسين مباشرين.' });
+
+    const byKw = intel.kws.map((k, i) => ({ keyword: k, organic: intel.searches[i] ? intel.searches[i].organic : null })).filter((r) => r.organic);
+    const m = keywordMatrix(byKw, ownHost, intel.comps.map((c) => c.host));
+    yield add('keywords', { group: 'الكلمات', title: 'الكلمات المختارة: أنت ومنافسوك', value: m, label: 'confirmed', source: SRC, note: `ترتيب أول 10 نتائج لـ ${byKw.length} عبارات مختارة فقط، وليس كل الكلمات التي يظهر فيها الموقع.` });
+
+    if (intel.audits.length) {
+      yield add('competitor_seo', { group: 'المنافسون', title: 'أساسيات SEO: أنت ومنافسوك', value: { own: { host: ownHost, status: 'ok', ...seoSnapshot(x) }, competitors: intel.audits }, label: 'confirmed', source: 'الصفحات الرئيسية العامة لكل موقع', note: 'قراءة الصفحة الرئيسية فقط مع احترام robots.txt؛ الموقع الذي يمنع القراءة نذكره كما هو.' });
     }
+
+    const related = [...new Set(intel.searches.flatMap((r) => (r ? r.related : [])))].slice(0, 8);
+    yield related.length
+      ? add('market', { group: 'السوق', title: 'ما يبحث عنه الناس حول قطاعك', value: related, label: 'estimated', source: SRC, note: 'بحوث مرتبطة يقترحها Google؛ مؤشر اهتمام وليست أحجام بحث أو ترندًا مؤكدًا.' })
+      : add('market', { group: 'السوق', title: 'ما يبحث عنه الناس حول قطاعك', value: null, label: 'unavailable', source: SRC, note: 'لم يقترح Google بحوثًا مرتبطة لهذه العبارات.' });
   }
+
+  // Prices across platforms (Google Shopping lists Amazon, Noon and stores). Matching is by name: always an estimate.
+  if (!hasSearch) {
+    yield add('prices', { group: 'الأسعار', title: 'أسعارك مقابل السوق', value: null, label: 'unavailable', source: 'Google Shopping', note: 'مزود البحث غير مفعّل في هذه النسخة.' });
+  } else if (!intel || !intel.priced.length) {
+    yield add('prices', { group: 'الأسعار', title: 'أسعارك مقابل السوق', value: null, label: 'unavailable', source: page.url, note: 'لم نجد منتجات بأسعار معلنة في بيانات الصفحة الرئيسية.' });
+  } else {
+    const rows = intel.priced.map((p, i) => {
+      const offers = (intel.shop[i] || []).filter((o) => !o.link || hostOf(o.link) !== ownHost);
+      return { product: p.name, own: parsePrice(p.price), currency: p.currency, stats: priceStats(offers.map((o) => o.price)), offers: offers.slice(0, 5) };
+    });
+    yield add('prices', { group: 'الأسعار', title: 'أسعارك مقابل السوق', value: rows, label: 'estimated', source: 'Google Shopping (السعودية) عبر Serper', note: 'المطابقة بالاسم؛ قد لا تكون المنتجات متطابقة تمامًا. الأسعار كما عرضها Google لحظة الفحص.' });
+  }
+
+  // Moves and offers need two snapshots in time; one scan cannot show them.
+  yield add('moves', { group: 'السوق', title: 'تحركات المنافسين وعروضهم', value: null, label: 'unavailable', source: '—', note: 'الحركة فرق بين لقطتين. تظهر في «رصد» بعد مقارنة فحص اليوم بفحص لاحق.' });
 
   yield* finish();
 

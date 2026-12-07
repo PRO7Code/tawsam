@@ -44,13 +44,13 @@ async function handleScan(request, env, ctx) {
   const scanId = crypto.randomUUID();
   const { response, done } = sse(async (send) => {
     // Same host scanned in the last 24 h without a new sector phrase: replay stored events (no extra API cost).
-    const cached = host && !body.sectorQuery ? await getCached(env, host) : null;
+    const cached = host && !body.sectorQuery && !body.keywords ? await getCached(env, host) : null;
     const events = [];
     if (cached) {
       await send({ type: 'cached', message: 'نعرض فحصًا لهذا النطاق أُجري خلال آخر 24 ساعة.', originalId: cached.id });
       for (const e of cached.events) { events.push(e); await send(e); }
     } else {
-      for await (const e of runScan({ input: body.input, sectorQuery: body.sectorQuery }, env)) {
+      for await (const e of runScan({ input: body.input, sectorQuery: body.sectorQuery, keywords: body.keywords }, env)) {
         events.push(e);
         await send(e);
       }

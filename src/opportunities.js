@@ -68,6 +68,21 @@ const RULES = [
     evidence: ['visibility', 'competitors'],
   },
   {
+    id: 'keyword_gaps', weight: 8, area: 'الكلمات',
+    when: (f) => f.keywords && f.keywords.label === 'confirmed' && f.keywords.value.gaps.length > 0,
+    title: 'منافسون يظهرون في عبارات لا تظهر فيها',
+    why: 'في بعض العبارات التي اخترتها يجد الباحث منافسيك في أول النتائج ولا يجدك.',
+    evidence: ['keywords', 'competitors'],
+  },
+  {
+    id: 'price_above_market', weight: 5, area: 'الأسعار',
+    when: (f) => f.prices && Array.isArray(f.prices.value)
+      && f.prices.value.some((r) => r.own != null && r.stats && r.stats.n >= 3 && r.own > r.stats.median * 1.15),
+    title: 'سعر منتج أعلى من وسيط السوق',
+    why: 'سعرك لمنتج واحد على الأقل أعلى بأكثر من 15% من وسيط ما يعرضه Google Shopping لمنتجات مشابهة. يحتاج تحققًا من تطابق المنتج.',
+    evidence: ['prices', 'products'],
+  },
+  {
     id: 'no_channels', weight: 3, area: 'القنوات',
     when: (f) => f.social && f.social.label === 'confirmed' && Object.keys(f.social.value).length === 0,
     title: 'الموقع لا يربط بأي قناة تواصل',
@@ -105,6 +120,10 @@ export function baselineFrom(findings) {
   }
   if (byKey.visibility && byKey.visibility.label === 'confirmed') {
     out.push({ metric: `الترتيب لعبارة «${byKey.visibility.value.query}»`, value: byKey.visibility.value.position ?? 'خارج أول 10', unit: '', source: byKey.visibility.source, observedAt: byKey.visibility.observedAt });
+  }
+  if (byKey.keywords && byKey.keywords.label === 'confirmed' && byKey.keywords.value.rows.length) {
+    const r = byKey.keywords.value.rows;
+    out.push({ metric: 'عبارات تظهر فيها في أول 10', value: `${r.filter((x) => x.own != null).length} من ${r.length}`, unit: '', source: byKey.keywords.source, observedAt: byKey.keywords.observedAt });
   }
   if (byKey.sitemap && byKey.sitemap.label === 'confirmed') {
     out.push({ metric: 'صفحات خريطة الموقع', value: byKey.sitemap.value.urls, unit: 'صفحة', source: byKey.sitemap.source, observedAt: byKey.sitemap.observedAt });

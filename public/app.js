@@ -18,6 +18,38 @@ fetch('/api/config').then((r) => r.json()).then((c) => {
   }
 }).catch(() => {});
 
+const RING = { page: 0, meta: 0, schema: 0, platform: 0, sitemap: 0, social: 0, products: 0, app: 0, psi: 0,
+  visibility: 1, competitors: 1, keywords: 1, competitor_seo: 1, prices: 2, market: 3, moves: 3 };
+const RADII = [30, 72, 118, 164];
+const ringCount = [0, 0, 0, 0];
+const SVGNS = 'http://www.w3.org/2000/svg';
+
+function plotBlip(f) {
+  const ring = RING[f.key] ?? 0;
+  const i = ringCount[ring]++;
+  const ang = (-68 + 47 * i + 23 * ring) * Math.PI / 180;
+  const r = RADII[ring];
+  const c = document.createElementNS(SVGNS, 'circle');
+  c.setAttribute('cx', (200 + r * Math.cos(ang)).toFixed(1));
+  c.setAttribute('cy', (200 + r * Math.sin(ang)).toFixed(1));
+  c.setAttribute('r', ring === 0 ? 6 : 7);
+  c.setAttribute('class', `blip ${f.label}`);
+  c.setAttribute('tabindex', '0');
+  c.dataset.id = f.id;
+  const t = document.createElementNS(SVGNS, 'title');
+  t.textContent = `${f.title} · ${LABELS[f.label]}`;
+  c.appendChild(t);
+  const open = () => { const card = document.getElementById(f.id); if (!card) return; card.scrollIntoView({ behavior: 'smooth', block: 'center' }); card.classList.add('flash'); setTimeout(() => card.classList.remove('flash'), 1600); };
+  c.addEventListener('click', open);
+  c.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+  $('#blips').appendChild(c);
+}
+
+function resetRadar() {
+  $('#blips').innerHTML = ''; ringCount.fill(0);
+  $('#radar').classList.remove('decided', 'scanning');
+}
+
 function step(name, cls = 'on') { const el = document.querySelector(`.step[data-step="${name}"]`); if (el) el.classList.add(cls); }
 
 function renderValue(f) {
@@ -43,6 +75,17 @@ function renderValue(f) {
     case 'app': return `<p>${esc(v.name)} · التقييم ${v.rating ?? '—'} من ${esc(v.ratingCount ?? 0)} تقييمًا · آخر إصدار ${v.lastRelease ? esc(fmtDate(v.lastRelease)) : '—'}</p>`;
     case 'psi': return `<p>درجة الأداء ${v.score ?? '—'}/100${v.field && v.field.lcpMs ? ` · زمن ظهور المحتوى الأكبر لدى المستخدمين ${(v.field.lcpMs / 1000).toFixed(1)} ث` : v.lab && v.lab.lcpMs ? ` · زمن ظهور المحتوى الأكبر (مختبر) ${(v.lab.lcpMs / 1000).toFixed(1)} ث` : ''}</p>`;
     case 'visibility': return `<p>عبارة «${esc(v.query)}»: ${v.position ? `ترتيبك ${esc(v.position)}` : '<b>لا تظهر في أول 10 نتائج</b>'}</p>`;
+    case 'keywords': return v.rows.length ? `<table class="mini"><thead><tr><th>العبارة</th><th>أنت</th><th>المنافسون في أول 10</th></tr></thead><tbody>${v.rows.map((r) => `<tr><td>${esc(r.keyword)}</td><td>${r.own ?? '—'}</td><td>${Object.entries(r.competitors).map(([h, p]) => `${esc(h)} (${esc(p)})`).join('، ') || '—'}</td></tr>`).join('')}</tbody></table>
+      <p>مشتركة: ${v.shared.length} · يظهر فيها منافس ولا تظهر أنت: <b>${v.gaps.length}</b> · تظهر فيها وحدك: ${v.ownOnly.length}</p>` : '<p>لا توجد نتائج.</p>';
+    case 'competitor_seo': {
+      const row = (a) => a.status !== 'ok'
+        ? `<tr><td>${esc(a.host)}</td><td colspan="4">${a.status === 'robots' ? 'يمنع القراءة في robots.txt' : a.status === 'blocked' ? `رفض القراءة الآلية${a.code ? ` (${esc(a.code)})` : ''}` : 'تعذر الوصول'}</td></tr>`
+        : `<tr><td>${esc(a.host)}</td><td>${a.titleLen ? `${a.titleLen} حرفًا` : '<b>غائب</b>'}</td><td>${a.hasDescription ? 'نعم' : '<b>لا</b>'}</td><td>${a.schemaTypes.length ? esc(a.schemaTypes.slice(0, 3).join('، ')) : '<b>لا</b>'}</td><td>${a.hasOg ? 'نعم' : 'لا'}</td></tr>`;
+      return `<table class="mini"><thead><tr><th>الموقع</th><th>العنوان</th><th>الوصف</th><th>بيانات منظمة</th><th>صورة مشاركة</th></tr></thead><tbody>${row(v.own)}${v.competitors.map(row).join('')}</tbody></table>`;
+    }
+    case 'prices': return v.map((r) => `<div><b>${esc(r.product)}</b>: سعرك ${esc(r.own)} ${esc(r.currency || '')}${r.stats ? ` · السوق (${r.stats.n} عروض): من ${esc(r.stats.min)} إلى ${esc(r.stats.max)}، الوسيط ${esc(r.stats.median)}` : ' · لم نجد عروضًا مشابهة'}
+      ${r.offers.length ? `<ul>${r.offers.map((o) => `<li>${esc(o.source)}: ${esc(o.priceText)}</li>`).join('')}</ul>` : ''}</div>`).join('');
+    case 'market': return `<p>${v.map(esc).join(' · ')}</p>`;
     case 'competitors': return Array.isArray(v) && v.length ? `<ul>${v.map((c) => `<li>${esc(c.host)} (المركز ${esc(c.position)})</li>`).join('')}</ul>` : '<p>لم تظهر نشاطات مماثلة.</p>';
     default: return `<pre>${esc(JSON.stringify(v))}</pre>`;
   }
@@ -58,6 +101,7 @@ function addCard(f) {
     ${f.note ? `<p class="note">${esc(f.note)}</p>` : ''}
     <p class="src">${esc(f.source)} · ${esc(fmtDate(f.observedAt))}</p>`;
   $('#cards').appendChild(el);
+  plotBlip(f);
   step('signal'); step('evidence');
 }
 
@@ -65,6 +109,13 @@ function renderOpportunities(ev) {
   $('#decision').hidden = false;
   step('point', 'on'); step('point', 'lit');
   const top = ev.top;
+  const radar = $('#radar');
+  radar.classList.remove('scanning');
+  if (top) {
+    radar.classList.add('decided');
+    const ids = new Set(top.evidence);
+    radar.querySelectorAll('.blip').forEach((b) => b.classList.toggle('evidence', ids.has(b.dataset.id)));
+  }
   $('#top').innerHTML = top
     ? `<div class="top"><p class="tag">${esc(top.area)} · ${LABELS[top.label]}</p><h3>${esc(top.title)}</h3><p class="why">${esc(top.why)}</p>
        <p class="ev">مبني على: ${top.evidence.map((id) => `<a href="#${id}" style="color:inherit">${esc(state.findings[id] ? state.findings[id].title : id)}</a>`).join('، ')}</p></div>`
@@ -83,7 +134,7 @@ function renderBaseline(items) {
 
 function handle(ev) {
   switch (ev.type) {
-    case 'start': $('#status').textContent = `نقرأ ${ev.host}…`; step('signal'); break;
+    case 'start': $('#status').textContent = `نقرأ ${ev.host}…`; $('#radar').classList.add('scanning'); step('signal'); break;
     case 'progress': $('#status').textContent = ev.message; break;
     case 'cached': $('#status').textContent = ev.message; break;
     case 'finding': addCard(ev.finding); break;
@@ -98,7 +149,7 @@ function handle(ev) {
       box.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { $('#input').value = b.dataset.url; box.hidden = true; start(); }));
       break;
     }
-    case 'error': $('#status').textContent = ev.message; break;
+    case 'error': $('#status').textContent = ev.message; $('#radar').classList.remove('scanning'); break;
   }
 }
 
@@ -107,11 +158,12 @@ async function start() {
   btn.disabled = true;
   $('#live').hidden = false; $('#decision').hidden = true; $('#next').hidden = true;
   $('#cards').innerHTML = ''; $('#status').textContent = 'نبدأ…';
+  resetRadar();
   document.querySelectorAll('.step').forEach((s) => s.classList.remove('on', 'lit'));
   try {
     const res = await fetch('/api/scan', {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ input: $('#input').value, sectorQuery: $('#sector').value, turnstileToken }),
+      body: JSON.stringify({ input: $('#input').value, sectorQuery: $('#sector').value, keywords: $('#keywords').value, turnstileToken }),
     });
     if (!res.ok || !res.body) { const j = await res.json().catch(() => ({})); $('#status').textContent = j.error || 'تعذر بدء الفحص.'; return; }
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();

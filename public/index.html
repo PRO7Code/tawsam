@@ -30,6 +30,10 @@
         <span>عبارة قطاعك ومدينتك <em>(اختياري، لمعرفة من يظهر قبلك)</em></span>
         <input id="sector" name="sector" placeholder="مثال: محمصة قهوة بريدة">
       </label>
+      <label class="field optional">
+        <span>عبارات تهمك <em>(اختياري، حتى 4 مفصولة بفاصلة، لنقارن ترتيبك بمنافسيك)</em></span>
+        <input id="keywords" name="keywords" placeholder="مثال: قهوة مختصة، محمصة أونلاين">
+      </label>
       <div id="turnstile"></div>
       <button class="btn tw-cut" type="submit" id="go">ابدأ الفحص</button>
     </form>
@@ -43,6 +47,24 @@
       <div class="step" data-step="point"><b>نقطة الحسم</b><span>الفرصة ذات الأولوية</span></div>
     </div>
     <p class="status" id="status"></p>
+    <figure class="radar" id="radar" aria-label="رادار نتائج الفحص">
+      <svg viewBox="0 0 400 400" role="img">
+        <g class="rings">
+          <circle cx="200" cy="200" r="186"/><circle cx="200" cy="200" r="140"/><circle cx="200" cy="200" r="94"/><circle cx="200" cy="200" r="48"/>
+          <line x1="200" y1="14" x2="200" y2="386"/><line x1="14" y1="200" x2="386" y2="200"/>
+        </g>
+        <g class="ring-labels">
+          <text x="200" y="182">بيتك</text><text x="200" y="136">المنافسون والكلمات</text><text x="200" y="90">الأسعار</text><text x="200" y="44">السوق والتحركات</text>
+        </g>
+        <path class="sweep" d="M200 200 L200 14 A186 186 0 0 1 331 69 Z"/>
+        <g id="blips"></g>
+        <g class="core" id="core"><circle cx="200" cy="200" r="9"/></g>
+      </svg>
+      <figcaption>
+        <span><i class="k confirmed"></i>مؤكد</span><span><i class="k estimated"></i>تقديري</span><span><i class="k unavailable"></i>غير متاح الآن</span>
+        <span class="hint">اضغط أي نقطة لترى دليلها</span>
+      </figcaption>
+    </figure>
     <div id="choose" hidden></div>
     <div class="cards" id="cards"></div>
   </section>
