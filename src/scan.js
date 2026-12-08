@@ -7,6 +7,7 @@ import { rankOpportunities, baselineFrom } from './opportunities.js';
 // Labels used everywhere: confirmed = read directly from a source now;
 // estimated = inferred (e.g. "potential competitors"); unavailable = could not be checked, with the reason.
 const now = () => new Date().toISOString();
+export const ENGINE = '0.3';
 
 function detectPlatform(html) {
   if (/cdn\.salla\.(sa|network)|salla\.sa\/|window\.salla/i.test(html)) return 'سلة';
@@ -311,6 +312,6 @@ export async function* runScan({ input, sectorQuery, keywords }, env) {
     const opps = rankOpportunities(findings);
     yield { type: 'opportunities', top: opps[0] || null, all: opps };
     yield { type: 'baseline', items: baselineFrom(findings) };
-    yield { type: 'done', ms: Date.now() - started, findings: findings.length, agent: USER_AGENT };
+    yield { type: 'done', ms: Date.now() - started, findings: findings.length, agent: USER_AGENT, engine: ENGINE };
   }
 }

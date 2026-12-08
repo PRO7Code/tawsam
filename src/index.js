@@ -1,4 +1,4 @@
-import { runScan } from './scan.js';
+import { runScan, ENGINE } from './scan.js';
 import { classifyInput } from './guard.js';
 import { hashIp, checkQuota, getCached, saveScan, getScan, saveLead } from './store.js';
 import { qualify, alertText } from './qualify.js';
@@ -44,7 +44,7 @@ async function handleScan(request, env, ctx) {
   const scanId = crypto.randomUUID();
   const { response, done } = sse(async (send) => {
     // Same host scanned in the last 24 h without a new sector phrase: replay stored events (no extra API cost).
-    const cached = host && !body.sectorQuery && !body.keywords ? await getCached(env, host) : null;
+    const cached = host && !body.sectorQuery && !body.keywords ? await getCached(env, host, ENGINE) : null;
     const events = [];
     if (cached) {
       await send({ type: 'cached', message: 'نعرض فحصًا لهذا النطاق أُجري خلال آخر 24 ساعة.', originalId: cached.id });

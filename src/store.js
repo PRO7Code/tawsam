@@ -24,13 +24,17 @@ export async function checkQuota(env, ipHash) {
   return { ok: true };
 }
 
-export async function getCached(env, host) {
+export async function getCached(env, host, engine) {
   if (!env.DB) return null;
   const since = new Date(Date.now() - DAY).toISOString();
   const row = await env.DB.prepare(
     `SELECT id, events_json FROM scans WHERE host = ?1 AND created_at > ?2 AND cached = 0 AND status = 'done' ORDER BY created_at DESC LIMIT 1`
   ).bind(host, since).first();
-  return row ? { id: row.id, events: JSON.parse(row.events_json) } : null;
+  if (!row) return null;
+  const events = JSON.parse(row.events_json);
+  const done = events.find((e) => e.type === 'done');
+  // Never replay a reading made by an older scan engine.
+  return done && done.engine === engine ? { id: row.id, events } : null;
 }
 
 export async function saveScan(env, rec) {
