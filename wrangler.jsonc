@@ -15,7 +15,8 @@
   ],
 
   "vars": {
-    "SCANS_PER_VISITOR_PER_DAY": "3",
+    // Testing value. Lower back to "3" before sharing the link publicly.
+    "SCANS_PER_VISITOR_PER_DAY": "50",
     "SCANS_GLOBAL_PER_DAY": "300"
   }
 

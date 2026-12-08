@@ -135,13 +135,12 @@ export default {
       const scan = await getScan(env, m[1]);
       return scan ? json(scan) : json({ error: 'غير موجود' }, 404);
     }
-    if (/^\/room\/r\/[0-9a-f-]{36}$/.test(url.pathname)) {
-      const res = await env.ASSETS.fetch(new Request(new URL('/room/', url), request));
-      const h = new Headers(res.headers);
-      h.set('x-robots-tag', 'noindex, nofollow');
-      return new Response(res.body, { status: res.status, headers: h });
+    // The reading room is the home page. Old /room/ links go home.
+    if (url.pathname === '/room' || url.pathname === '/room/') {
+      return Response.redirect(new URL('/' + url.search, url), 301);
     }
-    if (/^\/r\/[0-9a-f-]{36}$/.test(url.pathname)) {
+    // Saved readings open in the room: /r/<id>, and old /room/r/<id> links.
+    if (/^(?:\/room)?\/r\/[0-9a-f-]{36}$/.test(url.pathname)) {
       const res = await env.ASSETS.fetch(new Request(new URL('/index.html', url), request));
       const h = new Headers(res.headers);
       h.set('x-robots-tag', 'noindex, nofollow');

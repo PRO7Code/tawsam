@@ -130,6 +130,6 @@ export function playOpening(onDone) {
 
 export function shouldPlayOpening() {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
-  if (/^\/room\/r\//.test(location.pathname)) return false;
+  if (/^(?:\/room)?\/r\//.test(location.pathname)) return false;
   try { return !sessionStorage.getItem('tw-opening') || new URLSearchParams(location.search).has('intro'); } catch { return true; }
 }

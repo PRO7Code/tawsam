@@ -3,112 +3,110 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>توسام · فحص الإشارات (نسخة اختبار)</title>
-<meta name="description" content="فحص حقيقي محدود لموقع نشاطك: كل نتيجة بمصدرها وتاريخها وتصنيفها.">
+<title>توسام · غرفة القراءة</title>
+<meta name="description" content="اقرأ نشاطك كما يراه السوق: إشارات حقيقية بمصدرها ووقتها، على رادار واحد.">
 <meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&family=IBM+Plex+Sans+Arabic:wght@400;600&family=Readex+Pro:wght@500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Readex+Pro:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="/tokens.css">
-<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/room/room.css">
 </head>
 <body>
-<header class="bar">
-  <span class="mark" aria-label="توسام"><span class="mark-ar">توسام</span><span class="mark-dot" aria-hidden="true"></span></span>
-  <span class="badge">نسخة اختبار داخلية · المرحلة 0ب</span>
+<header class="top">
+  <a class="mark" href="/" aria-label="توسام"><span>توسام</span><i></i></a>
+  <span class="crumb">غرفة القراءة</span>
+  <span class="mono dim" id="clock"></span>
 </header>
 
-<main>
-  <section class="hero" id="hero">
-    <h1>ماذا يرى عميلك حين يبحث عنك؟</h1>
-    <p class="lead">أدخل رابط موقعك أو متجرك أو تطبيقك. نقرأ ما هو منشور علنًا، ونعرض كل نتيجة بمصدرها وتاريخها.</p>
-    <form id="scan-form" class="scan" autocomplete="off">
-      <label class="field">
-        <span>رابط النشاط أو اسمه</span>
-        <input id="input" name="input" required placeholder="مثال: example.sa أو رابط App Store" inputmode="url">
-      </label>
-      <label class="field optional">
-        <span>عبارة قطاعك ومدينتك <em>(اختياري، لمعرفة من يظهر قبلك)</em></span>
-        <input id="sector" name="sector" placeholder="مثال: محمصة قهوة بريدة">
-      </label>
-      <label class="field optional">
-        <span>عبارات تهمك <em>(اختياري، حتى 4 مفصولة بفاصلة، لنقارن ترتيبك بمنافسيك)</em></span>
-        <input id="keywords" name="keywords" placeholder="مثال: قهوة مختصة، محمصة أونلاين">
-      </label>
-      <div id="turnstile"></div>
-      <button class="btn tw-cut" type="submit" id="go">ابدأ الفحص</button>
-    </form>
-    <p class="fine">الفحص مجاني ومحدود. لا نطلب هاتفك. لا نتجاوز حماية المواقع، ولا نعرض أرقامًا عن مبيعات أي نشاط.</p>
-  </section>
-
-  <section id="live" class="live" hidden aria-live="polite">
-    <div class="steps" id="steps">
-      <div class="step" data-step="signal"><b>الإشارة</b><span>قراءة ما هو منشور</span></div>
-      <div class="step" data-step="evidence"><b>الأدلة</b><span>مؤكد · تقديري · غير متاح</span></div>
-      <div class="step" data-step="point"><b>نقطة الحسم</b><span>الفرصة ذات الأولوية</span></div>
+<section class="intro" id="intro">
+  <canvas class="intro-radar" id="intro-radar" aria-hidden="true"></canvas>
+  <div class="intro-in">
+  <p class="eyebrow mono">نسخة تطوير · إشارات حقيقية فقط</p>
+  <h1>اقرأ نشاطك<br>كما يراه السوق.</h1>
+  <form id="f" autocomplete="off">
+    <div class="bar">
+      <input id="input" required placeholder="رابط موقعك أو متجرك أو تطبيقك" inputmode="url" aria-label="رابط النشاط">
+      <button class="go tw-cut" id="go" type="submit">ابدأ القراءة</button>
     </div>
-    <p class="status" id="status"></p>
-    <figure class="radar" id="radar" aria-label="رادار نتائج الفحص">
-      <svg viewBox="0 0 400 400" role="img">
-        <g class="rings">
-          <circle cx="200" cy="200" r="186"/><circle cx="200" cy="200" r="140"/><circle cx="200" cy="200" r="94"/><circle cx="200" cy="200" r="48"/>
-          <line x1="200" y1="14" x2="200" y2="386"/><line x1="14" y1="200" x2="386" y2="200"/>
-        </g>
-        <g class="ring-labels">
-          <text x="200" y="182">بيتك</text><text x="200" y="136">المنافسون والكلمات</text><text x="200" y="90">الأسعار</text><text x="200" y="44">السوق والتحركات</text>
-        </g>
-        <path class="sweep" d="M200 200 L200 14 A186 186 0 0 1 331 69 Z"/>
-        <g id="blips"></g>
-        <g class="core" id="core"><circle cx="200" cy="200" r="9"/></g>
-      </svg>
-      <figcaption>
-        <span><i class="k confirmed"></i>مؤكد</span><span><i class="k estimated"></i>تقديري</span><span><i class="k unavailable"></i>غير متاح الآن</span>
-        <span class="hint">اضغط أي نقطة لترى دليلها</span>
-      </figcaption>
-    </figure>
-    <div id="choose" hidden></div>
-    <div class="cards" id="cards"></div>
-  </section>
+    <details class="more">
+      <summary>دقة أعلى <span class="dim">(اختياري)</span></summary>
+      <div class="more-grid">
+        <label><span>عبارة قطاعك ومدينتك</span><input id="sector" placeholder="محمصة قهوة بريدة"></label>
+        <label><span>عبارات تهمك، حتى 4</span><input id="keywords" placeholder="قهوة مختصة، بن أونلاين"></label>
+      </div>
+    </details>
+    <div id="turnstile"></div>
+  </form>
+  <p class="fine">نقرأ المنشور علنًا فقط، ونحترم robots.txt. لا نتجاوز حماية أي موقع، ولا نخمّن مبيعات أحد.</p>
+  </div>
+</section>
 
-  <section id="decision" class="decision" hidden>
-    <h2>نقطة الحسم</h2>
-    <div id="top"></div>
-    <details id="others"><summary>فرص أخرى رصدها الفحص</summary><ol id="others-list"></ol></details>
-
-    <div class="previews">
-      <article class="preview">
-        <h3>غرفة القرار <span class="tag">معاينة</span></h3>
-        <p>داخل مجلس توسام تصبح هذه الفرصة ملف قرار: بدائل مقترحة، ثم اعتمادك، ومسؤول، وموعد.</p>
-        <p class="muted">البدائل يقترحها المحلل بعد التقرير الكامل؛ لا نعرض بدائل مخترعة هنا.</p>
-      </article>
-      <article class="preview">
-        <h3>غرفة الأثر <span class="tag">معاينة</span></h3>
-        <p>هذا خط الأساس من فحص اليوم. بعد القرار نقيس عليه:</p>
-        <table id="baseline"><thead><tr><th>المؤشر</th><th>اليوم</th><th>المصدر</th></tr></thead><tbody></tbody></table>
-        <p class="muted">الهدف يُحدد معك؛ لا نتوقع نتائج.</p>
-      </article>
+<main class="stage" id="stage" hidden>
+  <div class="stage-head">
+    <div>
+      <p class="mono dim" id="target"></p>
+      <p class="status" id="status" aria-live="polite"></p>
     </div>
-  </section>
-
-  <section id="next" class="next" hidden>
-    <h2>احفظ القراءة أو أرسلها لمديرك</h2>
-    <form id="lead-form">
-      <label class="field"><span>بريدك</span><input type="email" name="email" required></label>
-      <label class="field optional"><span>بريد مديرك <em>(اختياري)</em></span><input type="email" name="shareWith"></label>
-      <label class="field optional"><span>اسم الجهة <em>(اختياري)</em></span><input name="company"></label>
-      <label class="check"><input type="checkbox" name="consentPrivacy" required> أوافق على <a href="/trust">سياسة الخصوصية</a> لحفظ هذه القراءة.</label>
-      <label class="check"><input type="checkbox" name="consentFollowup"> أرسلوا لي «ماذا تغيّر» بعد 30 يومًا.</label>
-      <button class="btn tw-cut" type="submit">احفظ القراءة</button>
-    </form>
-    <p id="lead-msg" class="status"></p>
-    <div class="offers">
-      <a class="offer" href="/report" data-intent="viewedReport"><b>التقرير الاستخباراتي</b><span>تحليل أعمق لنشاطك ومنافسيك بإشراف بشري</span></a>
-      <a class="offer" href="/pricing" data-intent="viewedPricing"><b>الأسعار والباقات</b><span>التأسيس والاشتراك</span></a>
-      <a class="offer" href="/enterprise" data-intent="requestedEnterprise"><b>توسام للمؤسسات</b><span>عدة علامات أو فروع</span></a>
+    <div class="chips" role="tablist" aria-label="طبقات الرادار">
+      <button class="chip on" data-ring="all">الكل</button>
+      <button class="chip" data-ring="0">بيتك</button>
+      <button class="chip" data-ring="1">الظهور والكلمات</button>
+      <button class="chip" data-ring="2">المنافسون</button>
+      <button class="chip" data-ring="3">الأسعار</button>
+      <button class="chip" data-ring="4">السوق</button>
     </div>
+  </div>
+
+  <div class="grid">
+    <section class="radar-wrap">
+      <canvas id="radar" aria-label="رادار الإشارات: اضغط أي إشارة لترى دليلها"></canvas>
+      <div class="legend">
+        <span><i class="k c"></i>مؤكد</span><span><i class="k e"></i>تقديري</span><span><i class="k u"></i>غير متاح الآن</span>
+        <span class="count mono" id="count">0 إشارة</span>
+      </div>
+    </section>
+
+    <aside class="stream" aria-label="الإشارات لحظة وصولها">
+      <p class="stream-title">الإشارات <span class="dim">لحظة وصولها</span></p>
+      <ol id="feed"></ol>
+    </aside>
+  </div>
+
+  <section class="decision" id="decision" hidden>
+    <div class="horizon"><span></span><b></b></div>
+    <div class="dec-card" id="dec"></div>
+    <details class="others" id="others" hidden><summary>فرص أخرى رصدتها القراءة</summary><ol id="others-list"></ol></details>
   </section>
 </main>
 
-<footer class="foot">توسام — نرى الإشارة. نحسم القرار. نقيس الأثر.</footer>
-<script type="module" src="/app.js"></script>
+<section class="paper" id="paper" hidden>
+  <div class="paper-in">
+    <div class="pcol">
+      <p class="eyebrow mono">خط الأساس</p>
+      <h2>ما نقيس عليه بعد القرار</h2>
+      <table id="baseline"><tbody></tbody></table>
+      <p class="dim small">الهدف يُحدَّد معك. لا نتوقع نتائج.</p>
+    </div>
+    <form class="pcol" id="lead">
+      <p class="eyebrow mono">احفظ القراءة</p>
+      <h2>أرسلها لنفسك أو لمديرك</h2>
+      <label><span>بريدك</span><input type="email" name="email" required></label>
+      <label><span>بريد مديرك <em>(اختياري)</em></span><input type="email" name="shareWith"></label>
+      <label class="check"><input type="checkbox" name="consentPrivacy" required> أوافق على <a href="/trust">سياسة الخصوصية</a> لحفظ القراءة.</label>
+      <label class="check"><input type="checkbox" name="consentFollowup"> أرسلوا لي «ماذا تغيّر» لاحقًا.</label>
+      <button class="go tw-cut" type="submit">احفظ القراءة</button>
+      <p id="lead-msg" class="small"></p>
+    </form>
+  </div>
+</section>
+
+<aside class="drawer" id="drawer" aria-hidden="true">
+  <button class="x" id="x" aria-label="إغلاق">×</button>
+  <div id="dossier"></div>
+</aside>
+<div class="scrim" id="scrim"></div>
+
+<footer class="foot mono">توسام — نرى الإشارة. نحسم القرار. نقيس الأثر.</footer>
+<script type="module" src="/room/room.js"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 // غرفة القراءة — every signal on screen comes from a real scan event. Nothing is simulated.
-import { createRadar, SECTOR_OF } from './radar.js';
-import { playOpening, shouldPlayOpening } from './opening.js';
+import { createRadar, SECTOR_OF } from '/room/radar.js';
+import { playOpening, shouldPlayOpening } from '/room/opening.js';
 const $ = (s) => document.querySelector(s);
 const LABEL = { confirmed: 'مؤكد', estimated: 'تقديري', unavailable: 'غير متاح' };
 const CLS = { confirmed: 'c', estimated: 'e', unavailable: 'u' };
@@ -154,7 +154,7 @@ function handle(ev) {
     case 'opportunities': decide(ev); break;
     case 'baseline': baseline(ev.items); break;
     case 'done': document.body.classList.remove('scanning'); radar.scan(false); $('#status').textContent = `اكتملت القراءة في ${Math.max(1, Math.round(ev.ms / 1000))} ثانية`; break;
-    case 'saved': state.scanId = ev.scanId; history.replaceState(null, '', `/room/r/${ev.scanId}`); break;
+    case 'saved': state.scanId = ev.scanId; history.replaceState(null, '', `/r/${ev.scanId}`); break;
     case 'choose': $('#status').textContent = ev.message; $('#feed').innerHTML = ev.candidates.map((c) => `<li class="item" data-url="${esc(c.url)}"><time>—</time><div><b>${esc(c.title)}</b><small>${esc(c.url)}</small></div><span class="pill c">اختر</span></li>`).join('');
       $('#feed').querySelectorAll('[data-url]').forEach((li) => li.addEventListener('click', () => { $('#input').value = li.dataset.url; start(); })); break;
     case 'error': document.body.classList.remove('scanning'); radar.scan(false); $('#status').textContent = ev.message; break;
@@ -194,11 +194,11 @@ $('#lead').addEventListener('submit', async (e) => {
   const res = await fetch('/api/lead', { method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ scanId: state.scanId, email: fd.get('email'), shareWith: fd.get('shareWith'), consentPrivacy: fd.get('consentPrivacy') === 'on', consentFollowup: fd.get('consentFollowup') === 'on', intent: state.intent }) });
   const j = await res.json().catch(() => ({}));
-  $('#lead-msg').textContent = res.ok ? `حُفظت القراءة: ${location.origin}/room/r/${state.scanId}` : (j.error || 'تعذر الحفظ.');
+  $('#lead-msg').textContent = res.ok ? `حُفظت القراءة: ${location.origin}/r/${state.scanId}` : (j.error || 'تعذر الحفظ.');
 });
 
-// Replay a saved reading: /room/r/<id>
-const m = location.pathname.match(/^\/room\/r\/([0-9a-f-]{36})$/);
+// Replay a saved reading: /r/<id> (old /room/r/<id> links still work)
+const m = location.pathname.match(/^(?:\/room)?\/r\/([0-9a-f-]{36})$/);
 if (m) {
   fetch(`/api/scan/${m[1]}`).then((r) => (r.ok ? r.json() : null)).then((scan) => {
     if (!scan) return;
