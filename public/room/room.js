@@ -1,4 +1,6 @@
-// غرفة القراءة — every blip and line on screen comes from a real scan event. Nothing is simulated.
+// غرفة القراءة — every signal on screen comes from a real scan event. Nothing is simulated.
+import { createRadar, SECTOR_OF } from './radar.js';
+import { playOpening, shouldPlayOpening } from './opening.js';
 const $ = (s) => document.querySelector(s);
 const LABEL = { confirmed: 'مؤكد', estimated: 'تقديري', unavailable: 'غير متاح' };
 const CLS = { confirmed: 'c', estimated: 'e', unavailable: 'u' };
@@ -8,24 +10,14 @@ const hhmmss = (iso) => new Date(iso).toLocaleTimeString('en-GB', { ...tz, hour1
 const fullDate = (iso) => new Date(iso).toLocaleString('ar-SA', { ...tz, dateStyle: 'medium', timeStyle: 'short' });
 const NS = 'http://www.w3.org/2000/svg';
 
-const RING = { page: 0, meta: 0, schema: 0, platform: 0, sitemap: 0, social: 0, products: 0, app: 0, psi: 0,
-  visibility: 1, competitors: 1, keywords: 1, competitor_seo: 1, prices: 2, market: 3, moves: 3 };
-const RADII = [40, 98, 156, 212];
-const START = [-58, -40, -24, -8];
-const STEP = [40, 34, 30, 26];
-
-const state = { scanId: null, findings: {}, count: 0, perRing: [0, 0, 0, 0], ring: 'all', intent: {} };
+const state = { scanId: null, findings: {}, count: 0, ring: 'all', intent: {} };
 let tsToken = null;
 
 // clock + ticks
 setInterval(() => { $('#clock').textContent = new Date().toLocaleTimeString('en-GB', { ...tz, hour12: false }) + ' RUH'; }, 1000);
-for (let a = 0; a < 360; a += 6) {
-  const r1 = a % 30 === 0 ? 226 : 231; const t = (a - 90) * Math.PI / 180;
-  const l = document.createElementNS(NS, 'line');
-  l.setAttribute('x1', 250 + r1 * Math.cos(t)); l.setAttribute('y1', 250 + r1 * Math.sin(t));
-  l.setAttribute('x2', 250 + 236 * Math.cos(t)); l.setAttribute('y2', 250 + 236 * Math.sin(t));
-  $('#ticks').appendChild(l);
-}
+const radar = createRadar($('#radar'), { onSelect: (id) => openDossier(id) });
+createRadar($('#intro-radar'));
+if (shouldPlayOpening()) playOpening();
 
 fetch('/api/config').then((r) => r.json()).then((c) => {
   if (!c.turnstileSiteKey) return;
@@ -92,35 +84,16 @@ function openDossier(id) {
     <h3>${esc(f.title)}</h3><div class="val">${detail(f)}</div>
     ${f.note ? `<p class="note">${esc(f.note)}</p>` : ''}
     <p class="meta">${esc(f.source)}<br>${esc(fullDate(f.observedAt))}</p>`;
-  $('#drawer').classList.add('open'); $('#drawer').setAttribute('aria-hidden', 'false'); $('#scrim').classList.add('on');
+  radar.select(id); $('#drawer').classList.add('open'); $('#drawer').setAttribute('aria-hidden', 'false'); $('#scrim').classList.add('on');
 }
 function closeDossier() { $('#drawer').classList.remove('open'); $('#drawer').setAttribute('aria-hidden', 'true'); $('#scrim').classList.remove('on'); }
 $('#x').onclick = closeDossier; $('#scrim').onclick = closeDossier;
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDossier(); });
 
-// ---------- radar ----------
-function plot(f) {
-  const ring = RING[f.key] ?? 0;
-  const i = state.perRing[ring]++;
-  const a = (START[ring] + STEP[ring] * i) * Math.PI / 180;
-  const x = 250 + RADII[ring] * Math.cos(a); const y = 250 + RADII[ring] * Math.sin(a);
-  const ping = document.createElementNS(NS, 'circle');
-  ping.setAttribute('cx', x); ping.setAttribute('cy', y); ping.setAttribute('class', 'ping');
-  const c = document.createElementNS(NS, 'circle');
-  c.setAttribute('cx', x); c.setAttribute('cy', y); c.setAttribute('r', 7);
-  c.setAttribute('class', `blip ${CLS[f.label]}`); c.setAttribute('tabindex', '0');
-  c.dataset.id = f.id; c.dataset.ring = ring;
-  const t = document.createElementNS(NS, 'title'); t.textContent = `${f.title} · ${LABEL[f.label]}`; c.appendChild(t);
-  c.addEventListener('click', () => openDossier(f.id));
-  c.addEventListener('keydown', (e) => { if (e.key === 'Enter') openDossier(f.id); });
-  $('#blips').append(ping, c);
-  setTimeout(() => ping.remove(), 1200);
-  applyFilter();
-}
-
+// ---------- stream ----------
 function feed(f) {
   const li = document.createElement('li');
-  li.className = 'item'; li.tabIndex = 0; li.dataset.ring = RING[f.key] ?? 0; li.dataset.id = f.id;
+  li.className = 'item'; li.tabIndex = 0; li.dataset.ring = SECTOR_OF[f.key] ?? 0; li.dataset.id = f.id;
   li.innerHTML = `<time>${hhmmss(f.observedAt)}</time><div><b>${esc(f.title)}</b><small>${esc(summary(f))}</small></div><span class="pill ${CLS[f.label]}">${LABEL[f.label]}</span>`;
   li.addEventListener('click', () => openDossier(f.id));
   li.addEventListener('keydown', (e) => { if (e.key === 'Enter') openDossier(f.id); });
@@ -129,7 +102,7 @@ function feed(f) {
 
 function applyFilter() {
   const r = state.ring;
-  document.querySelectorAll('.blip').forEach((b) => b.classList.toggle('off', r !== 'all' && b.dataset.ring !== r));
+  radar.filter(r === 'all' ? 'all' : Number(r));
   document.querySelectorAll('.item').forEach((b) => b.classList.toggle('off', r !== 'all' && b.dataset.ring !== r));
 }
 document.querySelectorAll('.chip').forEach((b) => b.addEventListener('click', () => {
@@ -139,7 +112,7 @@ document.querySelectorAll('.chip').forEach((b) => b.addEventListener('click', ()
 
 // ---------- decision ----------
 function decide(ev) {
-  document.body.classList.remove('scanning');
+  document.body.classList.remove('scanning'); radar.scan(false);
   const top = ev.top;
   $('#decision').hidden = false;
   if (!top) {
@@ -147,8 +120,7 @@ function decide(ev) {
     return;
   }
   document.body.classList.add('decided');
-  const ids = new Set(top.evidence);
-  document.querySelectorAll('.blip').forEach((b) => b.classList.toggle('ev', ids.has(b.dataset.id)));
+  radar.decide(top.evidence);
   $('#dec').innerHTML = `<div><p class="eyebrow mono">نقطة الحسم · ${esc(top.area)} · ${LABEL[top.label]}</p><h2>${esc(top.title)}</h2><p>${esc(top.why)}</p>
     <div class="evs">${top.evidence.map((id) => `<button class="ev-chip" data-id="${id}">${esc(state.findings[id] ? state.findings[id].title : id)} ←</button>`).join('')}</div></div>
     <a class="go tw-cut" href="#paper" style="display:inline-flex;align-items:center;text-decoration:none">احفظ القراءة</a>`;
@@ -173,28 +145,28 @@ function handle(ev) {
     case 'finding': {
       const f = ev.finding; state.findings[f.id] = f; state.count++;
       $('#count').textContent = `${state.count} إشارة`;
-      plot(f); feed(f); break;
+      radar.add(f); feed(f); applyFilter(); break;
     }
     case 'opportunities': decide(ev); break;
     case 'baseline': baseline(ev.items); break;
-    case 'done': document.body.classList.remove('scanning'); $('#status').textContent = `اكتملت القراءة في ${Math.max(1, Math.round(ev.ms / 1000))} ثانية`; break;
+    case 'done': document.body.classList.remove('scanning'); radar.scan(false); $('#status').textContent = `اكتملت القراءة في ${Math.max(1, Math.round(ev.ms / 1000))} ثانية`; break;
     case 'saved': state.scanId = ev.scanId; history.replaceState(null, '', `/room/r/${ev.scanId}`); break;
     case 'choose': $('#status').textContent = ev.message; $('#feed').innerHTML = ev.candidates.map((c) => `<li class="item" data-url="${esc(c.url)}"><time>—</time><div><b>${esc(c.title)}</b><small>${esc(c.url)}</small></div><span class="pill c">اختر</span></li>`).join('');
       $('#feed').querySelectorAll('[data-url]').forEach((li) => li.addEventListener('click', () => { $('#input').value = li.dataset.url; start(); })); break;
-    case 'error': document.body.classList.remove('scanning'); $('#status').textContent = ev.message; break;
+    case 'error': document.body.classList.remove('scanning'); radar.scan(false); $('#status').textContent = ev.message; break;
   }
 }
 
 function reset() {
-  Object.assign(state, { findings: {}, count: 0, perRing: [0, 0, 0, 0] });
-  $('#blips').innerHTML = ''; $('#feed').innerHTML = ''; $('#count').textContent = '0 إشارة';
+  Object.assign(state, { findings: {}, count: 0 });
+  radar.reset(); $('#feed').innerHTML = ''; $('#count').textContent = '0 إشارة';
   $('#decision').hidden = true; $('#paper').hidden = true;
   document.body.classList.remove('decided');
 }
 
 async function start() {
   reset();
-  document.body.classList.add('reading', 'scanning');
+  document.body.classList.add('reading', 'scanning'); radar.scan(true);
   $('#stage').hidden = false; $('#go').disabled = true; $('#status').textContent = 'نبدأ القراءة…';
   try {
     const res = await fetch('/api/scan', { method: 'POST', headers: { 'content-type': 'application/json' },
@@ -208,7 +180,7 @@ async function start() {
       for (const p of parts) if (p.startsWith('data: ')) handle(JSON.parse(p.slice(6)));
     }
   } catch { handle({ type: 'error', message: 'انقطع الاتصال أثناء القراءة.' }); }
-  finally { $('#go').disabled = false; if (window.turnstile) window.turnstile.reset(); }
+  finally { $('#go').disabled = false; if (window.turnstile && typeof window.turnstile.reset === 'function') window.turnstile.reset(); }
 }
 $('#f').addEventListener('submit', (e) => { e.preventDefault(); start(); });
 

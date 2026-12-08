@@ -177,7 +177,7 @@ async function start() {
       for (const p of parts) if (p.startsWith('data: ')) handle(JSON.parse(p.slice(6)));
     }
   } catch { $('#status').textContent = 'انقطع الاتصال أثناء الفحص.'; }
-  finally { btn.disabled = false; if (window.turnstile) window.turnstile.reset(); }
+  finally { btn.disabled = false; if (window.turnstile && typeof window.turnstile.reset === 'function') window.turnstile.reset(); }
 }
 
 $('#scan-form').addEventListener('submit', (e) => { e.preventDefault(); start(); });
