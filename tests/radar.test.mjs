@@ -48,7 +48,9 @@ test('radar layers: keywords, competitor SEO, prices, market, moves', async () =
   assert.equal(f.prices.label, 'estimated');
   assert.deepEqual(f.prices.value[0].stats, { n: 3, min: 70, median: 75, max: 80 });
   assert.deepEqual(f.market.value, ['قهوة مختصة بريدة', 'أفضل محمصة']);
-  assert.equal(f.moves.label, 'unavailable');
+  assert.equal(f.moves.label, 'confirmed');
+  assert.ok(Array.isArray(f.moves.value.recent));
+  assert.ok(Array.isArray(f.offers.value));
   const ids = events.find((e) => e.type === 'opportunities').all.map((o) => o.id);
   assert.ok(ids.includes('keyword_gaps'));
   assert.ok(ids.includes('price_above_market'));

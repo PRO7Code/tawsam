@@ -85,13 +85,18 @@ async function gatherIntel({ q, extra, ownHost, x, env }) {
   const first = searches[0] || null;
   const comps = first ? competitorsFromResults(first.organic, ownHost) : [];
   const priced = x.products.filter((p) => parsePrice(p.price) != null).slice(0, 2);
-  const [audits, shop, sectorShop, suggest] = await Promise.all([
-    Promise.all(comps.slice(0, 3).map((c) => auditCompetitor(c.host))),
+  const top = comps.slice(0, 5);
+  const [audits, shop, sectorShop, suggest, promoHits, recentHits] = await Promise.all([
+    Promise.all(top.map((c) => auditCompetitor(c.host))),
     Promise.all(priced.map((p) => shoppingSearch(p.name, env).catch(() => null))),
     !priced.length && q ? shoppingSearch(q, env).catch(() => null) : null,
     q ? autocomplete(q, env).catch(() => null) : null,
+    // Offers Google has indexed on each competitor's site.
+    Promise.all(top.map((c) => webSearchRaw(`site:${c.host} (خصم OR عرض OR عروض OR تخفيضات OR كود OR كوبون)`, env, 10).catch(() => null))),
+    // Pages Google indexed on each competitor's site in the last month: new products, campaigns, branches.
+    Promise.all(top.map((c) => webSearchRaw(`site:${c.host}`, env, 10, { tbs: 'qdr:m' }).catch(() => null))),
   ]);
-  return { kws, searches, first, comps, audits, priced, shop, sectorShop, suggest };
+  return { kws, searches, first, comps, audits, priced, shop, sectorShop, suggest, promoHits, recentHits, top };
 }
 
 export async function* runScan({ input, sectorQuery, keywords }, env) {
@@ -290,6 +295,7 @@ export async function* runScan({ input, sectorQuery, keywords }, env) {
       note: psi && psi.status === 429 ? 'وصلنا حد Google المجاني المشترك. يُحل بإضافة مفتاح PageSpeed خاص بتوسام.' : `تعذر القياس الآن${psi && psi.status ? ` (رمز ${psi.status})` : ''}.` });
 
   const SRC = 'نتائج Google (السعودية) عبر Serper';
+  let intelMoves = null;
   const intel = intelPromise ? await intelPromise : null;
   if (!hasSearch) {
     yield add('competitors', { group: 'المنافسون', title: 'المنافسون المحتملون', value: null, label: 'unavailable', source: 'بحث Google', note: 'مزود البحث غير مفعّل في هذه النسخة.' });
@@ -301,7 +307,7 @@ export async function* runScan({ input, sectorQuery, keywords }, env) {
     const hit = intel.first.organic.find((r) => hostOf(r.link) === ownHost);
     const qNote = qGuessed ? ` العبارة «${q}» استنتجناها من عنوان موقعك؛ اكتب عبارة قطاعك ومدينتك لنتيجة أدق.` : '';
     yield add('visibility', { group: 'الظهور', title: 'ظهورك في البحث', value: { query: q, position: hit ? hit.position : null, guessed: qGuessed }, label: 'confirmed', source: SRC, note: `لحظة الفحص فقط؛ الترتيب يتغير.${qNote}` });
-    yield add('competitors', { group: 'المنافسون', title: 'المنافسون المحتملون', value: intel.comps, label: 'estimated', source: SRC, note: 'نشاطات تظهر لنفس العبارة؛ ليست بالضرورة منافسين مباشرين.' });
+    yield add('competitors', { group: 'المنافسون', title: 'أبرز 5 منافسين', value: intel.comps, label: 'estimated', source: SRC, note: 'نشاطات تظهر لنفس العبارة؛ ليست بالضرورة منافسين مباشرين.' });
 
     const byKw = intel.kws.map((k, i) => ({ keyword: k, organic: intel.searches[i] ? intel.searches[i].organic : null })).filter((r) => r.organic);
     const m = keywordMatrix(byKw, ownHost, intel.comps.map((c) => c.host));
@@ -311,12 +317,19 @@ export async function* runScan({ input, sectorQuery, keywords }, env) {
       yield add('competitor_seo', { group: 'المنافسون', title: 'أساسيات SEO: أنت ومنافسوك', value: { own: { host: ownHost, status: 'ok', ...seoSnapshot(x) }, competitors: intel.audits }, label: 'confirmed', source: 'الصفحات الرئيسية العامة لكل موقع', note: 'قراءة الصفحة الرئيسية فقط مع احترام robots.txt؛ الموقع الذي يمنع القراءة نذكره كما هو.' });
     }
 
-    const withOffers = intel.audits.filter((a) => a.status === 'ok' && a.offers && a.offers.length);
-    if (intel.audits.length) {
-      yield withOffers.length
-        ? add('offers', { group: 'السوق', title: 'عروض المنافسين الظاهرة الآن', value: withOffers.map((a) => ({ host: a.host, offers: a.offers })), label: 'confirmed', source: 'الصفحات الرئيسية العامة للمنافسين', note: 'نصوص عروض مكتوبة في الصفحة لحظة الفحص، كما هي. قد تُحمَّل عروض أخرى بالجافاسكربت فلا نراها.' })
-        : add('offers', { group: 'السوق', title: 'عروض المنافسين الظاهرة الآن', value: [], label: 'confirmed', source: 'الصفحات الرئيسية العامة للمنافسين', note: 'لم نجد نصوص عروض أو خصومات في الصفحات الرئيسية التي قرأناها.' });
-    }
+    const PROMO = /(خصم|تخفيض|تخفيضات|عرض|عروض|كود|كوبون|شحن مجاني|توصيل مجاني|\d+\s*[%٪]|sale|off\b|discount)/i;
+    const offerRows = intel.top.map((c, i) => {
+      const audit = intel.audits[i] || {};
+      const fromPage = (audit.offers || []).map((t) => ({ text: t, from: 'الصفحة الرئيسية' }));
+      const fromSearch = ((intel.promoHits[i] || {}).organic || [])
+        .filter((r) => PROMO.test(`${r.title} ${r.snippet || ''}`))
+        .slice(0, 4).map((r) => ({ text: r.title, snippet: r.snippet, link: r.link, date: r.date, from: 'فهرس Google' }));
+      return { host: c.host, offers: [...fromPage, ...fromSearch].slice(0, 6) };
+    }).filter((r) => r.offers.length);
+    yield add('offers', { group: 'السوق', title: 'عروض المنافسين', value: offerRows, label: 'confirmed', source: 'صفحات المنافسين العامة وفهرس Google عبر Serper',
+      note: offerRows.length ? 'عروض مكتوبة في صفحاتهم أو في صفحات فهرسها Google، كما هي. قد يكون بعضها انتهى؛ التاريخ يظهر حين يعرضه Google.' : `بحثنا في مواقع ${intel.top.length} منافسين ولم نجد عروضًا أو خصومات مفهرسة.` });
+
+    intelMoves = intel.top.map((c, i) => ({ host: c.host, pages: ((intel.recentHits[i] || {}).organic || []).slice(0, 5).map((r) => ({ title: r.title, link: r.link, date: r.date })) })).filter((r) => r.pages.length);
     const related = [...new Set([...intel.searches.flatMap((r) => (r ? r.related : [])), ...(intel.suggest || [])])].filter((t) => t !== q).slice(0, 10);
     yield related.length
       ? add('market', { group: 'السوق', title: 'ما يبحث عنه الناس حول قطاعك', value: related, label: 'estimated', source: SRC, note: 'من اقتراحات البحث والبحوث المرتبطة وأسئلة «يسأل الناس أيضًا» في Google؛ مؤشر اهتمام وليست أحجام بحث.' })
@@ -339,13 +352,17 @@ export async function* runScan({ input, sectorQuery, keywords }, env) {
     yield add('prices', { group: 'الأسعار', title: 'أسعارك مقابل السوق', value: rows, label: 'estimated', source: 'Google Shopping (السعودية) عبر Serper', note: 'المطابقة بالاسم؛ قد لا تكون المنتجات متطابقة تمامًا. الأسعار كما عرضها Google لحظة الفحص.' });
   }
 
-  // Moves: what changed since the previous reading of the same host.
+  // Moves: recent competitor pages Google indexed this month, plus what changed since the previous reading of this host.
   const prev = await getPrevious(env, url.hostname.toLowerCase()).catch(() => null);
-  if (!prev) {
-    yield add('moves', { group: 'السوق', title: 'ما تغيّر منذ آخر قراءة', value: null, label: 'unavailable', source: '—', note: 'هذه أول قراءة محفوظة لهذا الموقع. الحركة فرق بين لقطتين: أعد القراءة بعد أيام لترى ما تحرك عندك وعند منافسيك.' });
+  const changes = prev ? diffReadings(prev.events, findings) : [];
+  if (!prev && !intelMoves) {
+    yield add('moves', { group: 'السوق', title: 'تحركات المنافسين', value: null, label: 'unavailable', source: '—', note: hasSearch ? 'نحتاج عبارة قطاعك لنعرف منافسيك ونتابع تحركاتهم.' : 'مزود البحث غير مفعّل في هذه النسخة.' });
   } else {
-    const changes = diffReadings(prev.events, findings);
-    yield add('moves', { group: 'السوق', title: 'ما تغيّر منذ آخر قراءة', value: { since: prev.createdAt, changes }, label: 'confirmed', source: `مقارنة بقراءة ${prev.createdAt.slice(0, 10)}`, note: changes.length ? undefined : 'لم يتغير شيء مما نقيسه منذ القراءة السابقة.' });
+    const parts = [];
+    if (intelMoves) parts.push('صفحات فهرسها Google خلال آخر 30 يومًا');
+    if (prev) parts.push(`مقارنة بقراءة ${prev.createdAt.slice(0, 10)}`);
+    yield add('moves', { group: 'السوق', title: 'تحركات المنافسين', value: { recent: intelMoves || [], since: prev ? prev.createdAt : null, changes }, label: 'confirmed', source: parts.join(' · '),
+      note: (intelMoves && intelMoves.length) || changes.length ? 'صفحة جديدة في الفهرس تعني منتجًا أو حملة أو محتوى نُشر أو حُدّث مؤخرًا؛ نعرضها كما يعرضها Google.' : 'لم يفهرس Google صفحات جديدة لهؤلاء المنافسين خلال آخر 30 يومًا.' });
   }
 
   yield* finish();
@@ -379,9 +396,10 @@ export function diffReadings(prevEvents, nowFindings) {
   }
   if (ok('meta') && a.meta.value.title !== b.meta.value.title) out.push('تغيّر عنوان صفحتك الرئيسية');
   if (ok('offers')) {
-    const oa = new Map((a.offers.value || []).map((x) => [x.host, new Set(x.offers)]));
+    const txt = (o) => (typeof o === 'string' ? o : o.text);
+    const oa = new Map((a.offers.value || []).map((x) => [x.host, new Set(x.offers.map(txt))]));
     for (const x of b.offers.value || []) {
-      const fresh = x.offers.filter((o) => !(oa.get(x.host) || new Set()).has(o));
+      const fresh = x.offers.map(txt).filter((o) => !(oa.get(x.host) || new Set()).has(o));
       if (fresh.length) out.push(`عرض جديد عند ${x.host}: «${fresh[0]}»`);
     }
   }

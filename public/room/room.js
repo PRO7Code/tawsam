@@ -42,12 +42,12 @@ function summary(f) {
     case 'app': return `تقييم ${v.rating ?? '—'} من ${v.ratingCount ?? 0}`;
     case 'psi': return `درجة الأداء ${v.score ?? '—'} من 100`;
     case 'visibility': return v.position ? `المركز ${v.position} لعبارة «${v.query}»` : `لا تظهر في أول 10 لعبارة «${v.query}»`;
-    case 'competitors': return Array.isArray(v) && v.length ? v.slice(0, 3).map((c) => c.host).join(' · ') : 'لا نشاطات مماثلة';
+    case 'competitors': return Array.isArray(v) && v.length ? `أبرز ${v.length}: ${v.map((c) => c.host).join(' · ')}` : 'لا نشاطات مماثلة';
     case 'keywords': return `${v.shared.length} مشتركة · ${v.gaps.length} يسبقك فيها منافس · ${v.ownOnly.length} لك وحدك`;
     case 'competitor_seo': return `مقارنة مع ${v.competitors.length} منافسين`;
     case 'prices': return v.map((r) => r.own == null ? (r.stats ? `${r.stats.n} عروض من ${r.stats.min} إلى ${r.stats.max} ر.س` : 'لا عروض') : r.stats ? `${r.own} مقابل وسيط ${r.stats.median}` : `${r.own}، بلا عروض مشابهة`).join(' · ');
-    case 'offers': return v.length ? v.map((x) => `${x.host}: ${x.offers[0]}`).join(' · ') : (f.note || '');
-    case 'moves': return v.changes.length ? `${v.changes.length} تغييرات منذ ${v.since.slice(0, 10)}` : `لا تغيير منذ ${v.since.slice(0, 10)}`;
+    case 'offers': return v.length ? `${v.reduce((n, x) => n + x.offers.length, 0)} عروض عند ${v.length} منافسين · ${v[0].host}: ${v[0].offers[0].text}` : (f.note || '');
+    case 'moves': { const n = (v.recent || []).reduce((k, x) => k + x.pages.length, 0); return `${n} صفحات جديدة خلال 30 يومًا${v.changes && v.changes.length ? ` · ${v.changes.length} تغييرات منذ آخر قراءة` : ''}`; }
     case 'market': return v.slice(0, 3).join(' · ');
     default: return '';
   }
@@ -66,7 +66,7 @@ function detail(f) {
       const k = Object.keys(v); return k.length ? `<ul>${k.map((x) => `<li>${esc(n[x] || x)}</li>`).join('')}</ul>` : ''; }
     case 'products': return `<table><tbody>${v.slice(0, 8).map((p) => `<tr><td>${esc(p.name)}</td><td>${esc(p.price)} ${esc(p.currency || '')}</td></tr>`).join('')}</tbody></table>`;
     case 'psi': return `<p>درجة الأداء <b>${v.score ?? '—'}</b> من 100.${v.field && v.field.lcpMs ? ` زمن ظهور المحتوى الأكبر عند المستخدمين ${(v.field.lcpMs / 1000).toFixed(1)} ث.` : v.lab && v.lab.lcpMs ? ` زمن ظهور المحتوى الأكبر (مختبر) ${(v.lab.lcpMs / 1000).toFixed(1)} ث.` : ''}</p>`;
-    case 'competitors': return Array.isArray(v) && v.length ? `<table><tbody>${v.map((c) => `<tr><td>${esc(c.host)}</td><td>المركز ${esc(c.position)}</td></tr>`).join('')}</tbody></table>` : '';
+    case 'competitors': return Array.isArray(v) && v.length ? `<table><tbody>${v.map((c, i) => `<tr><td><b>${i + 1}</b></td><td>${esc(c.host)}<br><span class="dim">${esc(c.title || '')}</span></td><td>المركز ${esc(c.position)}</td></tr>`).join('')}</tbody></table>` : '';
     case 'keywords': return `<table><thead><tr><th>العبارة</th><th>أنت</th><th>المنافسون</th></tr></thead><tbody>${v.rows.map((r) => `<tr><td>${esc(r.keyword)}</td><td>${r.own ?? '—'}</td><td>${Object.entries(r.competitors).map(([h, p]) => `${esc(h)} (${p})`).join('، ') || '—'}</td></tr>`).join('')}</tbody></table>`;
     case 'competitor_seo': {
       const row = (a) => a.status !== 'ok'
@@ -74,8 +74,9 @@ function detail(f) {
         : `<tr><td>${esc(a.host)}</td><td>${a.titleLen || '<b>—</b>'}</td><td>${a.hasDescription ? '✓' : '<b>✗</b>'}</td><td>${a.schemaTypes.length ? esc(a.schemaTypes.slice(0, 2).join('، ')) : '<b>✗</b>'}</td></tr>`;
       return `<table><thead><tr><th>الموقع</th><th>طول العنوان</th><th>وصف</th><th>بيانات منظمة</th></tr></thead><tbody>${row(v.own)}${v.competitors.map(row).join('')}</tbody></table>`;
     }
-    case 'offers': return v.length ? v.map((x) => `<p><b>${esc(x.host)}</b></p><ul>${x.offers.map((o) => `<li>«${esc(o)}»</li>`).join('')}</ul>`).join('') : '';
-    case 'moves': return v.changes.length ? `<ul>${v.changes.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : '';
+    case 'offers': return v.length ? v.map((x) => `<p><b>${esc(x.host)}</b></p><ul>${x.offers.map((o) => `<li>${o.link ? `<a href="${esc(o.link)}" target="_blank" rel="noopener">«${esc(o.text)}»</a>` : `«${esc(o.text)}»`}${o.date ? ` <span class="dim">· ${esc(o.date)}</span>` : ''} <span class="dim">· ${esc(o.from)}</span></li>`).join('')}</ul>`).join('') : '';
+    case 'moves': return `${v.changes && v.changes.length ? `<p><b>منذ آخر قراءة (${esc(v.since.slice(0, 10))})</b></p><ul>${v.changes.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}
+      ${(v.recent || []).map((x) => `<p><b>${esc(x.host)}</b> <span class="dim">· جديد خلال 30 يومًا</span></p><ul>${x.pages.map((pg) => `<li><a href="${esc(pg.link)}" target="_blank" rel="noopener">${esc(pg.title)}</a>${pg.date ? ` <span class="dim">· ${esc(pg.date)}</span>` : ''}</li>`).join('')}</ul>`).join('')}`;
     case 'prices': return v.map((r) => `<p><b>${esc(r.product)}</b><br>${r.own != null ? `سعرك ${esc(r.own)} ${esc(r.currency || '')}` : 'أسعار السوق'}${r.stats ? ` · السوق (${r.stats.n} عروض) من ${r.stats.min} إلى ${r.stats.max}، الوسيط ${r.stats.median}` : ''}</p>${r.offers.length ? `<table><tbody>${r.offers.map((o) => `<tr><td>${esc(o.source)}</td><td>${esc(o.priceText)}</td></tr>`).join('')}</tbody></table>` : ''}`).join('');
     case 'market': return `<ul>${v.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
     default: return `<p>${esc(summary(f))}</p>`;

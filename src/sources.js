@@ -60,11 +60,11 @@ async function serper(path, body, env) {
   return res.json();
 }
 
-export async function webSearchRaw(query, env, num = 10) {
-  const j = await serper('search', { q: query, num }, env);
+export async function webSearchRaw(query, env, num = 10, extra = {}) {
+  const j = await serper('search', { q: query, num, ...extra }, env);
   if (!j) return null;
   return {
-    organic: (j.organic || []).map((r) => ({ title: r.title, link: r.link, snippet: r.snippet, position: r.position })),
+    organic: (j.organic || []).map((r) => ({ title: r.title, link: r.link, snippet: r.snippet, position: r.position, date: r.date || null })),
     related: [...(j.relatedSearches || []).map((r) => r.query), ...(j.peopleAlsoAsk || []).map((r) => r.question)].filter(Boolean),
   };
 }
