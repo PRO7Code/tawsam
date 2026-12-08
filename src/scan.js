@@ -205,15 +205,22 @@ export async function* runScan({ input, sectorQuery, keywords }, env) {
     } catch { /* try next */ }
   }
   let pageUrls = [];
+  const looksProduct = (u) => /\/(product|products|p)\/|\.html$|-p-\d|\/p\d{5,}|\/\d{4,}/i.test(u);
   if (sm && sm.sitemaps) {
     const kids = sitemapLocs(smBody, 20);
-    const child = kids.find((k) => /product|منتج/i.test(k)) || kids[0];
-    try {
-      const r = child ? await safeFetch(child, { accept: 'application/xml,text/xml', maxBytes: 1_500_000 }) : null;
-      if (r && r.status === 200) { pageUrls = sitemapLocs(r.body, 200); sm.child = { url: r.url, urls: (parseSitemapCount(r.body) || {}).urls || 0, products: /product|منتج/i.test(child) }; }
-    } catch { /* keep index only */ }
+    const ordered = [...kids.filter((k) => /product|منتج/i.test(k)), ...kids.filter((k) => !/product|منتج/i.test(k))].slice(0, 3);
+    for (const child of ordered) {
+      try {
+        const r = await safeFetch(child, { accept: 'application/xml,text/xml', maxBytes: 1_500_000 });
+        if (r.status !== 200) continue;
+        const locs = sitemapLocs(r.body, 300);
+        if (!sm.child) sm.child = { url: r.url, urls: (parseSitemapCount(r.body) || {}).urls || 0 };
+        pageUrls.push(...locs);
+        if (locs.filter(looksProduct).length >= 3) break;
+      } catch { /* next child */ }
+    }
   } else if (sm) {
-    pageUrls = sitemapLocs(smBody, 200);
+    pageUrls = sitemapLocs(smBody, 300);
   }
   const smNote = sm && sm.sitemaps
     ? `فهرس من ${sm.sitemaps} خرائط فرعية${sm.child ? `؛ فتحنا واحدة فيها ${sm.child.urls} رابطًا` : ''}. العدد الكلي أكبر.`
@@ -226,7 +233,7 @@ export async function* runScan({ input, sectorQuery, keywords }, env) {
   let products = x.products.filter((p) => p.price);
   let productsSource = page.url;
   if (!products.length && pageUrls.length) {
-    const cands = pageUrls.filter((u) => /\/(product|products|p)\/|\.html$|-p-\d|\/\d{4,}/i.test(u) && hostOf(u) === ownHost).slice(0, 3);
+    const cands = pageUrls.filter((u) => looksProduct(u) && hostOf(u) === ownHost).slice(-3);
     const got = await Promise.all(cands.map(async (u) => {
       try {
         if (!robotsAllows(robotsTxt, new URL(u).pathname)) return null;

@@ -65,7 +65,7 @@ export async function webSearchRaw(query, env, num = 10) {
   if (!j) return null;
   return {
     organic: (j.organic || []).map((r) => ({ title: r.title, link: r.link, snippet: r.snippet, position: r.position })),
-    related: (j.relatedSearches || []).map((r) => r.query).filter(Boolean),
+    related: [...(j.relatedSearches || []).map((r) => r.query), ...(j.peopleAlsoAsk || []).map((r) => r.question)].filter(Boolean),
   };
 }
 
