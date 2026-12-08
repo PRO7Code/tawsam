@@ -169,7 +169,7 @@ async function start() {
   document.body.classList.add('reading', 'scanning'); radar.scan(true);
   $('#stage').hidden = false; $('#go').disabled = true; $('#status').textContent = 'نبدأ القراءة…';
   try {
-    const res = await fetch('/api/scan', { method: 'POST', headers: { 'content-type': 'application/json' },
+    const res = await fetch('/api/scan', { method: 'POST', headers: ownerHeaders(),
       body: JSON.stringify({ input: $('#input').value, sectorQuery: $('#sector').value, keywords: $('#keywords').value, turnstileToken: tsToken }) });
     if (!res.ok || !res.body) { const j = await res.json().catch(() => ({})); handle({ type: 'error', message: j.error || 'تعذر بدء القراءة.' }); return; }
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -203,3 +203,20 @@ if (m) {
     $('#status').textContent = `قراءة محفوظة · ${fullDate(scan.createdAt)}`;
   });
 }
+
+// Owner key: open the page once with ?owner=KEY; it is kept in this browser only and removed from the address bar.
+function ownerHeaders() {
+  const h = { 'content-type': 'application/json' };
+  try { const k = localStorage.getItem('tw-owner'); if (k) h['x-owner-key'] = k; } catch { /* storage blocked */ }
+  return h;
+}
+(() => {
+  const q = new URLSearchParams(location.search);
+  if (!q.has('owner')) return;
+  try { const k = q.get('owner'); if (k) localStorage.setItem('tw-owner', k); else localStorage.removeItem('tw-owner'); } catch { /* storage blocked */ }
+  q.delete('owner'); history.replaceState(null, '', location.pathname + (q.toString() ? `?${q}` : ''));
+  fetch('/api/owner', { headers: ownerHeaders() }).then((r) => r.json()).then((j) => {
+    const el = document.getElementById('status'); if (el) el.textContent = j.owner ? 'مفتاح المالك مفعّل في هذا المتصفح.' : 'المفتاح غير صحيح أو غير مضاف في Cloudflare.';
+    if (j.owner) { const b = document.createElement('span'); b.className = 'mono'; b.style.cssText = 'font-size:11px;color:#E2A21D;margin-inline-start:12px'; b.textContent = 'المالك'; (document.querySelector('.top, .bar') || document.body).appendChild(b); }
+  }).catch(() => {});
+})();

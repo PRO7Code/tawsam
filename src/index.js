@@ -29,14 +29,29 @@ function sse(run) {
   return { response: new Response(readable, { headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' } }), done };
 }
 
+// Owner key (secret OWNER_KEY): the owner's browser skips the daily quota and the bot check. Compared in constant time.
+async function isOwner(request, env) {
+  const given = request.headers.get('x-owner-key') || '';
+  if (!env.OWNER_KEY || !given) return false;
+  const enc = new TextEncoder();
+  const [a, b] = await Promise.all([crypto.subtle.digest('SHA-256', enc.encode(given)), crypto.subtle.digest('SHA-256', enc.encode(env.OWNER_KEY))]);
+  const x = new Uint8Array(a), y = new Uint8Array(b);
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
+  return diff === 0;
+}
+
 async function handleScan(request, env, ctx) {
   const body = await request.json().catch(() => ({}));
   const ip = request.headers.get('cf-connecting-ip') || '';
-  if (!(await verifyTurnstile(env, body.turnstileToken, ip))) return json({ error: 'تحقق الحماية لم ينجح. أعد المحاولة.' }, 403);
+  const owner = await isOwner(request, env);
+  if (!owner && !(await verifyTurnstile(env, body.turnstileToken, ip))) return json({ error: 'تحقق الحماية لم ينجح. أعد المحاولة.' }, 403);
 
   const ipHash = await hashIp(ip, env.IP_SALT);
-  const quota = await checkQuota(env, ipHash);
-  if (!quota.ok) return json({ error: quota.message }, 429);
+  if (!owner) {
+    const quota = await checkQuota(env, ipHash);
+    if (!quota.ok) return json({ error: quota.message }, 429);
+  }
 
   let host = null;
   try { const t = classifyInput(body.input); if (t.kind === 'url') host = t.url.hostname.toLowerCase(); } catch { /* reported by runScan */ }
@@ -111,6 +126,9 @@ export default {
     if (url.pathname === '/api/lead' && request.method === 'POST') return handleLead(request, env, ctx);
     if (url.pathname === '/api/config' && request.method === 'GET') {
       return json({ turnstileSiteKey: env.TURNSTILE_SITE_KEY || null, searchEnabled: Boolean(env.SERPER_API_KEY), version: '0.1-phase0b' });
+    }
+    if (url.pathname === '/api/owner' && request.method === 'GET') {
+      return json({ owner: await isOwner(request, env) });
     }
     const m = url.pathname.match(/^\/api\/scan\/([0-9a-f-]{36})$/);
     if (m && request.method === 'GET') {

@@ -15,7 +15,7 @@
   ],
 
   "vars": {
-    "SCANS_PER_VISITOR_PER_DAY": "40",
+    "SCANS_PER_VISITOR_PER_DAY": "3",
     "SCANS_GLOBAL_PER_DAY": "300"
   }
 
