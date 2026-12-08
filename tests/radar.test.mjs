@@ -62,3 +62,12 @@ test('helpers', () => {
   const m = keywordMatrix([{ keyword: 'k', organic: [{ link: 'https://own.sa/', position: 3 }] }], 'own.sa', ['c.sa']);
   assert.deepEqual(m.ownOnly, ['k']);
 });
+
+test('sector guess and product page price', async () => {
+  const { guessQueries, productFromPage } = await import('../src/extract.js');
+  const g = guessQueries('السيف غاليري | تسوّق الآن كل ما تحتاجه لمنزل مثالي - أفضل المنتجات المنزلية والكهربائية', 'alsaifgallery.com');
+  assert.equal(g.brand, 'السيف غاليري');
+  assert.equal(g.sector, 'المنتجات المنزلية والكهربائية');
+  const p = productFromPage('<meta property="og:title" content="خلاط"><meta property="product:price:amount" content="149.00"><meta property="product:price:currency" content="SAR">', 'https://s.sa/p/1');
+  assert.equal(p.price, '149.00');
+});

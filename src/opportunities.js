@@ -125,7 +125,7 @@ export function baselineFrom(findings) {
     const r = byKey.keywords.value.rows;
     out.push({ metric: 'عبارات تظهر فيها في أول 10', value: `${r.filter((x) => x.own != null).length} من ${r.length}`, unit: '', source: byKey.keywords.source, observedAt: byKey.keywords.observedAt });
   }
-  if (byKey.sitemap && byKey.sitemap.label === 'confirmed') {
+  if (byKey.sitemap && byKey.sitemap.label === 'confirmed' && byKey.sitemap.value.urls > 0) {
     out.push({ metric: 'صفحات خريطة الموقع', value: byKey.sitemap.value.urls, unit: 'صفحة', source: byKey.sitemap.source, observedAt: byKey.sitemap.observedAt });
   }
   return out;

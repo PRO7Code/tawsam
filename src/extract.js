@@ -111,3 +111,35 @@ export function sitemapUrlsFromRobots(robotsTxt) {
   if (!robotsTxt) return [];
   return [...robotsTxt.matchAll(/^\s*sitemap\s*:\s*(\S+)/gim)].map((m) => m[1]).slice(0, 3);
 }
+
+export function sitemapLocs(xml, limit = 50) {
+  if (!xml) return [];
+  return [...xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)].map((m) => m[1].replace(/&amp;/g, '&')).slice(0, limit);
+}
+
+// Sector phrase guessed from the page title when the visitor gave none. Always shown as a guess.
+export function guessQueries(title, host) {
+  const parts = String(title || '').split(/\s*[|\-–—:•]\s*/).map((t) => t.trim()).filter((t) => t.length >= 3);
+  if (!parts.length) return { brand: null, sector: null };
+  const brand = parts[0].length <= 40 ? parts[0] : null;
+  const rest = parts.slice(1).filter((t) => !/^(الرئيسية|home)$/i.test(t));
+  const promo = /تسو?ّ?ق|الآن|مرحب|اطلب|اكتشف|shop|welcome/i;
+  const pool = rest.filter((t) => !promo.test(t)).length ? rest.filter((t) => !promo.test(t)) : rest;
+  let sector = pool.sort((a, b) => b.length - a.length)[0] || null;
+  if (sector) sector = sector.replace(/^(أفضل|افضل|احصل على|تسو?ّ?ق)\s+/, '').slice(0, 60);
+  return { brand, sector };
+}
+
+// Price from a product page: JSON-LD first, then Open Graph / product meta tags.
+export function productFromPage(html, pageUrl) {
+  const x = extractPage(html, pageUrl);
+  if (x.products.length && x.products[0].price) return { ...x.products[0], url: pageUrl };
+  const meta = (name) => {
+    const m = html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${name}["'][^>]*content=["']([^"']+)["']`, 'i'))
+      || html.match(new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["']${name}["']`, 'i'));
+    return m ? m[1] : null;
+  };
+  const price = meta('product:price:amount') || meta('og:price:amount');
+  if (!price) return null;
+  return { name: x.og.title || x.title, price, currency: meta('product:price:currency') || meta('og:price:currency'), url: pageUrl };
+}

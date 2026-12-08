@@ -1,6 +1,6 @@
 import { classifyInput, appStoreId, ScanInputError } from './guard.js';
 import { safeFetch, robotsAllows, USER_AGENT } from './fetcher.js';
-import { extractPage, parseSitemapCount, sitemapUrlsFromRobots } from './extract.js';
+import { extractPage, parseSitemapCount, sitemapUrlsFromRobots, sitemapLocs, guessQueries, productFromPage } from './extract.js';
 import { pageSpeed, appStoreLookup, webSearch, webSearchRaw, competitorsFromResults, shoppingSearch, keywordMatrix, priceStats, parsePrice, hostOf } from './sources.js';
 import { rankOpportunities, baselineFrom } from './opportunities.js';
 
@@ -170,10 +170,15 @@ export async function* runScan({ input, sectorQuery, keywords }, env) {
 
   const x = extractPage(page.body, page.url);
   const platform = detectPlatform(page.body);
-  const q = String(sectorQuery || '').trim().slice(0, 80);
   const ownHost = url.hostname.replace(/^www\./, '');
   const hasSearch = Boolean(env.SERPER_API_KEY);
-  if (hasSearch) intelPromise = gatherIntel({ q, extra: parseKeywords(keywords, q), ownHost, x, env }).catch(() => null);
+  const guess = guessQueries(x.title, ownHost);
+  const typedQ = String(sectorQuery || '').trim().slice(0, 80);
+  const q = typedQ || guess.sector || '';
+  const qGuessed = !typedQ && Boolean(q);
+  let extra = parseKeywords(keywords, q);
+  if (!extra.length && guess.brand && guess.brand !== q) extra = [guess.brand];
+  const intelStart = (products) => gatherIntel({ q, extra, ownHost, x: { ...x, products }, env }).catch(() => null);
 
   yield add('meta', {
     group: 'البحث', title: 'العنوان والوصف',
@@ -189,23 +194,56 @@ export async function* runScan({ input, sectorQuery, keywords }, env) {
 
   if (platform) yield add('platform', { group: 'الموقع', title: 'منصة الموقع', value: platform, label: 'estimated', source: page.url, note: 'استُنتجت من مؤشرات في شيفرة الصفحة.' });
 
-  // Sitemap: from robots.txt, else /sitemap.xml
-  let sm = null; let smUrl = null;
+  // Sitemap: from robots.txt, else /sitemap.xml. For an index we open one child (product sitemap first).
+  let sm = null; let smUrl = null; let smBody = null;
   for (const candidate of [...sitemapUrlsFromRobots(robotsTxt), `${origin}/sitemap.xml`]) {
     try {
       const r = await safeFetch(candidate, { accept: 'application/xml,text/xml', maxBytes: 1_000_000 });
       const parsed = r.status === 200 ? parseSitemapCount(r.body) : null;
-      if (parsed) { sm = parsed; smUrl = r.url; break; }
+      if (parsed) { sm = parsed; smUrl = r.url; smBody = r.body; break; }
     } catch { /* try next */ }
   }
+  let pageUrls = [];
+  if (sm && sm.sitemaps) {
+    const kids = sitemapLocs(smBody, 20);
+    const child = kids.find((k) => /product|منتج/i.test(k)) || kids[0];
+    try {
+      const r = child ? await safeFetch(child, { accept: 'application/xml,text/xml', maxBytes: 1_500_000 }) : null;
+      if (r && r.status === 200) { pageUrls = sitemapLocs(r.body, 200); sm.child = { url: r.url, urls: (parseSitemapCount(r.body) || {}).urls || 0, products: /product|منتج/i.test(child) }; }
+    } catch { /* keep index only */ }
+  } else if (sm) {
+    pageUrls = sitemapLocs(smBody, 200);
+  }
+  const smNote = sm && sm.sitemaps
+    ? `فهرس من ${sm.sitemaps} خرائط فرعية${sm.child ? `؛ فتحنا واحدة فيها ${sm.child.urls} رابطًا` : ''}. العدد الكلي أكبر.`
+    : undefined;
   yield sm
-    ? add('sitemap', { group: 'البحث', title: 'خريطة الموقع', value: sm, label: 'confirmed', source: smUrl, note: sm.sitemaps ? 'فهرس خرائط؛ عدد الصفحات الفعلي أكبر.' : undefined })
+    ? add('sitemap', { group: 'البحث', title: 'خريطة الموقع', value: sm, label: 'confirmed', source: smUrl, note: smNote })
     : add('sitemap', { group: 'البحث', title: 'خريطة الموقع', value: null, label: 'unavailable', source: `${origin}/sitemap.xml`, note: 'لم نجد خريطة موقع في المكان المعتاد أو في robots.txt.' });
 
-  yield add('social', { group: 'القنوات', title: 'القنوات المعلنة في الموقع', value: x.social, label: 'confirmed', source: page.url, note: 'نؤكد وجود الرابط فقط، لا نشاط الحساب.' });
+  // Products: home page first; if none, up to 3 product pages listed in the sitemap.
+  let products = x.products.filter((p) => p.price);
+  let productsSource = page.url;
+  if (!products.length && pageUrls.length) {
+    const cands = pageUrls.filter((u) => /\/(product|products|p)\/|\.html$|-p-\d|\/\d{4,}/i.test(u) && hostOf(u) === ownHost).slice(0, 3);
+    const got = await Promise.all(cands.map(async (u) => {
+      try {
+        if (!robotsAllows(robotsTxt, new URL(u).pathname)) return null;
+        const r = await safeFetch(u);
+        return r.status === 200 && /html/i.test(r.contentType) ? productFromPage(r.body, r.url) : null;
+      } catch { return null; }
+    }));
+    products = got.filter(Boolean);
+    if (products.length) productsSource = 'صفحات منتجات من خريطة الموقع';
+  }
+  intelPromise = hasSearch ? intelStart(products) : null;
 
-  if (x.products.length) {
-    yield add('products', { group: 'المنتجات', title: 'منتجات وأسعار معلنة', value: x.products, label: 'confirmed', source: page.url, note: `أول ${x.products.length} منتجات معلنة في الصفحة الرئيسية.` });
+  const nSocial = Object.keys(x.social).length;
+  yield add('social', { group: 'القنوات', title: 'القنوات المعلنة في الموقع', value: x.social, label: nSocial ? 'confirmed' : 'estimated', source: page.url,
+    note: nSocial ? 'نؤكد وجود الرابط فقط، لا نشاط الحساب.' : 'لم نجد روابط قنوات في شيفرة الصفحة الأولى. قد تكون تُحمَّل لاحقًا بالجافاسكربت، فلا نعدّها غيابًا مؤكدًا.' });
+
+  if (products.length) {
+    yield add('products', { group: 'المنتجات', title: 'منتجات وأسعار معلنة', value: products, label: 'confirmed', source: productsSource, note: `${products.length} منتجات بأسعار معلنة.` });
   }
 
   // App linked from the site
@@ -220,19 +258,21 @@ export async function* runScan({ input, sectorQuery, keywords }, env) {
   const psi = await psiPromise;
   yield psi && psi.ok
     ? add('psi', { group: 'الأداء', title: 'أداء الجوال', value: psi, label: 'confirmed', source: 'Google PageSpeed Insights', note: psi.field ? 'يشمل بيانات مستخدمين حقيقيين من Chrome.' : 'قياس مختبري؛ لا تتوفر بيانات مستخدمين حقيقيين لهذا الموقع.' })
-    : add('psi', { group: 'الأداء', title: 'أداء الجوال', value: null, label: 'unavailable', source: 'Google PageSpeed Insights', note: 'تعذر القياس الآن.' });
+    : add('psi', { group: 'الأداء', title: 'أداء الجوال', value: null, label: 'unavailable', source: 'Google PageSpeed Insights',
+      note: psi && psi.status === 429 ? 'وصلنا حد Google المجاني المشترك. يُحل بإضافة مفتاح PageSpeed خاص بتوسام.' : `تعذر القياس الآن${psi && psi.status ? ` (رمز ${psi.status})` : ''}.` });
 
   const SRC = 'نتائج Google (السعودية) عبر Serper';
   const intel = intelPromise ? await intelPromise : null;
   if (!hasSearch) {
     yield add('competitors', { group: 'المنافسون', title: 'المنافسون المحتملون', value: null, label: 'unavailable', source: 'بحث Google', note: 'مزود البحث غير مفعّل في هذه النسخة.' });
   } else if (!q) {
-    yield add('competitors', { group: 'المنافسون', title: 'المنافسون المحتملون', value: null, label: 'unavailable', source: '—', note: 'أضف عبارة قطاعك ومدينتك (مثل: محمصة قهوة بريدة) لنرى من يظهر قبلك.' });
+    yield add('competitors', { group: 'المنافسون', title: 'المنافسون المحتملون', value: null, label: 'unavailable', source: '—', note: 'لم نستطع استنتاج قطاعك من عنوان الموقع. أضف عبارة قطاعك ومدينتك (مثل: محمصة قهوة بريدة).' });
   } else if (!intel || !intel.first) {
     yield add('competitors', { group: 'المنافسون', title: 'المنافسون المحتملون', value: null, label: 'unavailable', source: 'بحث Google', note: 'تعذر البحث الآن.' });
   } else {
     const hit = intel.first.organic.find((r) => hostOf(r.link) === ownHost);
-    yield add('visibility', { group: 'الظهور', title: 'ظهورك في البحث', value: { query: q, position: hit ? hit.position : null }, label: 'confirmed', source: SRC, note: 'لحظة الفحص فقط؛ الترتيب يتغير.' });
+    const qNote = qGuessed ? ` العبارة «${q}» استنتجناها من عنوان موقعك؛ اكتب عبارة قطاعك ومدينتك لنتيجة أدق.` : '';
+    yield add('visibility', { group: 'الظهور', title: 'ظهورك في البحث', value: { query: q, position: hit ? hit.position : null, guessed: qGuessed }, label: 'confirmed', source: SRC, note: `لحظة الفحص فقط؛ الترتيب يتغير.${qNote}` });
     yield add('competitors', { group: 'المنافسون', title: 'المنافسون المحتملون', value: intel.comps, label: 'estimated', source: SRC, note: 'نشاطات تظهر لنفس العبارة؛ ليست بالضرورة منافسين مباشرين.' });
 
     const byKw = intel.kws.map((k, i) => ({ keyword: k, organic: intel.searches[i] ? intel.searches[i].organic : null })).filter((r) => r.organic);
@@ -253,7 +293,7 @@ export async function* runScan({ input, sectorQuery, keywords }, env) {
   if (!hasSearch) {
     yield add('prices', { group: 'الأسعار', title: 'أسعارك مقابل السوق', value: null, label: 'unavailable', source: 'Google Shopping', note: 'مزود البحث غير مفعّل في هذه النسخة.' });
   } else if (!intel || !intel.priced.length) {
-    yield add('prices', { group: 'الأسعار', title: 'أسعارك مقابل السوق', value: null, label: 'unavailable', source: page.url, note: 'لم نجد منتجات بأسعار معلنة في بيانات الصفحة الرئيسية.' });
+    yield add('prices', { group: 'الأسعار', title: 'أسعارك مقابل السوق', value: null, label: 'unavailable', source: page.url, note: 'لم نجد منتجات بأسعار معلنة في الصفحة الرئيسية ولا في صفحات المنتجات التي فتحناها.' });
   } else {
     const rows = intel.priced.map((p, i) => {
       const offers = (intel.shop[i] || []).filter((o) => !o.link || hostOf(o.link) !== ownHost);
