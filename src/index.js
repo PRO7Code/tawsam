@@ -117,6 +117,12 @@ export default {
       const scan = await getScan(env, m[1]);
       return scan ? json(scan) : json({ error: 'غير موجود' }, 404);
     }
+    if (/^\/room\/r\/[0-9a-f-]{36}$/.test(url.pathname)) {
+      const res = await env.ASSETS.fetch(new Request(new URL('/room/', url), request));
+      const h = new Headers(res.headers);
+      h.set('x-robots-tag', 'noindex, nofollow');
+      return new Response(res.body, { status: res.status, headers: h });
+    }
     if (/^\/r\/[0-9a-f-]{36}$/.test(url.pathname)) {
       const res = await env.ASSETS.fetch(new Request(new URL('/index.html', url), request));
       const h = new Headers(res.headers);
