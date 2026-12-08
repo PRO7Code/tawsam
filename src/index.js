@@ -141,7 +141,7 @@ export default {
     }
     // Saved readings open in the room: /r/<id>, and old /room/r/<id> links.
     if (/^(?:\/room)?\/r\/[0-9a-f-]{36}$/.test(url.pathname)) {
-      const res = await env.ASSETS.fetch(new Request(new URL('/index.html', url), request));
+      const res = await env.ASSETS.fetch(new Request(new URL('/', url), request));
       const h = new Headers(res.headers);
       h.set('x-robots-tag', 'noindex, nofollow');
       return new Response(res.body, { status: res.status, headers: h });
