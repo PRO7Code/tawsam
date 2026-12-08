@@ -144,3 +144,8 @@ export function competitorsFromResults(results, ownHost) {
   }
   return out;
 }
+
+export async function autocomplete(query, env) {
+  const j = await serper('autocomplete', { q: query }, env);
+  return j ? (j.suggestions || []).map((r) => r.value).filter(Boolean) : null;
+}

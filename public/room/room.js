@@ -45,7 +45,9 @@ function summary(f) {
     case 'competitors': return Array.isArray(v) && v.length ? v.slice(0, 3).map((c) => c.host).join(' · ') : 'لا نشاطات مماثلة';
     case 'keywords': return `${v.shared.length} مشتركة · ${v.gaps.length} يسبقك فيها منافس · ${v.ownOnly.length} لك وحدك`;
     case 'competitor_seo': return `مقارنة مع ${v.competitors.length} منافسين`;
-    case 'prices': return v.map((r) => r.stats ? `${r.own} مقابل وسيط ${r.stats.median}` : `${r.own}، بلا عروض مشابهة`).join(' · ');
+    case 'prices': return v.map((r) => r.own == null ? (r.stats ? `${r.stats.n} عروض من ${r.stats.min} إلى ${r.stats.max} ر.س` : 'لا عروض') : r.stats ? `${r.own} مقابل وسيط ${r.stats.median}` : `${r.own}، بلا عروض مشابهة`).join(' · ');
+    case 'offers': return v.length ? v.map((x) => `${x.host}: ${x.offers[0]}`).join(' · ') : (f.note || '');
+    case 'moves': return v.changes.length ? `${v.changes.length} تغييرات منذ ${v.since.slice(0, 10)}` : `لا تغيير منذ ${v.since.slice(0, 10)}`;
     case 'market': return v.slice(0, 3).join(' · ');
     default: return '';
   }
@@ -72,7 +74,9 @@ function detail(f) {
         : `<tr><td>${esc(a.host)}</td><td>${a.titleLen || '<b>—</b>'}</td><td>${a.hasDescription ? '✓' : '<b>✗</b>'}</td><td>${a.schemaTypes.length ? esc(a.schemaTypes.slice(0, 2).join('، ')) : '<b>✗</b>'}</td></tr>`;
       return `<table><thead><tr><th>الموقع</th><th>طول العنوان</th><th>وصف</th><th>بيانات منظمة</th></tr></thead><tbody>${row(v.own)}${v.competitors.map(row).join('')}</tbody></table>`;
     }
-    case 'prices': return v.map((r) => `<p><b>${esc(r.product)}</b><br>سعرك ${esc(r.own)} ${esc(r.currency || '')}${r.stats ? ` · السوق (${r.stats.n} عروض) من ${r.stats.min} إلى ${r.stats.max}، الوسيط ${r.stats.median}` : ''}</p>${r.offers.length ? `<table><tbody>${r.offers.map((o) => `<tr><td>${esc(o.source)}</td><td>${esc(o.priceText)}</td></tr>`).join('')}</tbody></table>` : ''}`).join('');
+    case 'offers': return v.length ? v.map((x) => `<p><b>${esc(x.host)}</b></p><ul>${x.offers.map((o) => `<li>«${esc(o)}»</li>`).join('')}</ul>`).join('') : '';
+    case 'moves': return v.changes.length ? `<ul>${v.changes.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : '';
+    case 'prices': return v.map((r) => `<p><b>${esc(r.product)}</b><br>${r.own != null ? `سعرك ${esc(r.own)} ${esc(r.currency || '')}` : 'أسعار السوق'}${r.stats ? ` · السوق (${r.stats.n} عروض) من ${r.stats.min} إلى ${r.stats.max}، الوسيط ${r.stats.median}` : ''}</p>${r.offers.length ? `<table><tbody>${r.offers.map((o) => `<tr><td>${esc(o.source)}</td><td>${esc(o.priceText)}</td></tr>`).join('')}</tbody></table>` : ''}`).join('');
     case 'market': return `<ul>${v.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
     default: return `<p>${esc(summary(f))}</p>`;
   }

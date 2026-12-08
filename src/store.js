@@ -66,3 +66,13 @@ export async function saveLead(env, lead) {
     JSON.stringify(lead.fit), lead.recommendedProduct, lead.priority).run();
   return id;
 }
+
+// The latest earlier reading of the same host (at least 1 hour old), to measure what changed.
+export async function getPrevious(env, host) {
+  if (!env.DB || !host) return null;
+  const before = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const row = await env.DB.prepare(
+    `SELECT id, created_at, events_json FROM scans WHERE host = ?1 AND created_at < ?2 AND cached = 0 AND status = 'done' ORDER BY created_at DESC LIMIT 1`
+  ).bind(host, before).first();
+  return row ? { id: row.id, createdAt: row.created_at, events: JSON.parse(row.events_json) } : null;
+}

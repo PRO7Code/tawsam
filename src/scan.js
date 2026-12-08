@@ -1,7 +1,8 @@
 import { classifyInput, appStoreId, ScanInputError } from './guard.js';
 import { safeFetch, robotsAllows, USER_AGENT } from './fetcher.js';
 import { extractPage, parseSitemapCount, sitemapUrlsFromRobots, sitemapLocs, guessQueries, productFromPage } from './extract.js';
-import { pageSpeed, appStoreLookup, webSearch, webSearchRaw, competitorsFromResults, shoppingSearch, keywordMatrix, priceStats, parsePrice, hostOf } from './sources.js';
+import { getPrevious } from './store.js';
+import { autocomplete, pageSpeed, appStoreLookup, webSearch, webSearchRaw, competitorsFromResults, shoppingSearch, keywordMatrix, priceStats, parsePrice, hostOf } from './sources.js';
 import { rankOpportunities, baselineFrom } from './opportunities.js';
 
 // Labels used everywhere: confirmed = read directly from a source now;
@@ -44,6 +45,23 @@ function seoSnapshot(x) {
 }
 
 // Public homepage of a competitor, read the same respectful way as the client's site.
+// Promotional lines visible in a page's own text (discounts, codes, free shipping). Read as written, never inferred.
+export function offersFrom(html) {
+  const text = String(html || '').replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, '\n')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
+  const out = [];
+  const seen = new Set();
+  for (const raw of text.split(/\n+/)) {
+    const line = raw.replace(/\s+/g, ' ').trim();
+    if (line.length < 6 || line.length > 120) continue;
+    if (!/(خصم|تخفيض|تخفيضات|عرض|عروض|كود|كوبون|شحن مجاني|توصيل مجاني|مجان[اًا]|اشتر\S* \d|\d+\s*[%٪]|sale|off\b|discount|free shipping)/i.test(line)) continue;
+    if (seen.has(line)) continue;
+    seen.add(line); out.push(line);
+    if (out.length >= 4) break;
+  }
+  return out;
+}
+
 async function auditCompetitor(host) {
   const origin = `https://${host}`;
   try {
@@ -55,7 +73,7 @@ async function auditCompetitor(host) {
     if (!robotsAllows(robots, '/')) return { host, status: 'robots' };
     const p = await safeFetch(`${origin}/`);
     if (p.status >= 400 || !/html/i.test(p.contentType)) return { host, status: 'blocked', code: p.status };
-    return { host, status: 'ok', ...seoSnapshot(extractPage(p.body, p.url)) };
+    return { host, status: 'ok', ...seoSnapshot(extractPage(p.body, p.url)), offers: offersFrom(p.body) };
   } catch {
     return { host, status: 'unreachable' };
   }
@@ -67,11 +85,13 @@ async function gatherIntel({ q, extra, ownHost, x, env }) {
   const first = searches[0] || null;
   const comps = first ? competitorsFromResults(first.organic, ownHost) : [];
   const priced = x.products.filter((p) => parsePrice(p.price) != null).slice(0, 2);
-  const [audits, shop] = await Promise.all([
+  const [audits, shop, sectorShop, suggest] = await Promise.all([
     Promise.all(comps.slice(0, 3).map((c) => auditCompetitor(c.host))),
     Promise.all(priced.map((p) => shoppingSearch(p.name, env).catch(() => null))),
+    !priced.length && q ? shoppingSearch(q, env).catch(() => null) : null,
+    q ? autocomplete(q, env).catch(() => null) : null,
   ]);
-  return { kws, searches, first, comps, audits, priced, shop };
+  return { kws, searches, first, comps, audits, priced, shop, sectorShop, suggest };
 }
 
 export async function* runScan({ input, sectorQuery, keywords }, env) {
@@ -291,15 +311,24 @@ export async function* runScan({ input, sectorQuery, keywords }, env) {
       yield add('competitor_seo', { group: 'المنافسون', title: 'أساسيات SEO: أنت ومنافسوك', value: { own: { host: ownHost, status: 'ok', ...seoSnapshot(x) }, competitors: intel.audits }, label: 'confirmed', source: 'الصفحات الرئيسية العامة لكل موقع', note: 'قراءة الصفحة الرئيسية فقط مع احترام robots.txt؛ الموقع الذي يمنع القراءة نذكره كما هو.' });
     }
 
-    const related = [...new Set(intel.searches.flatMap((r) => (r ? r.related : [])))].slice(0, 8);
+    const withOffers = intel.audits.filter((a) => a.status === 'ok' && a.offers && a.offers.length);
+    if (intel.audits.length) {
+      yield withOffers.length
+        ? add('offers', { group: 'السوق', title: 'عروض المنافسين الظاهرة الآن', value: withOffers.map((a) => ({ host: a.host, offers: a.offers })), label: 'confirmed', source: 'الصفحات الرئيسية العامة للمنافسين', note: 'نصوص عروض مكتوبة في الصفحة لحظة الفحص، كما هي. قد تُحمَّل عروض أخرى بالجافاسكربت فلا نراها.' })
+        : add('offers', { group: 'السوق', title: 'عروض المنافسين الظاهرة الآن', value: [], label: 'confirmed', source: 'الصفحات الرئيسية العامة للمنافسين', note: 'لم نجد نصوص عروض أو خصومات في الصفحات الرئيسية التي قرأناها.' });
+    }
+    const related = [...new Set([...intel.searches.flatMap((r) => (r ? r.related : [])), ...(intel.suggest || [])])].filter((t) => t !== q).slice(0, 10);
     yield related.length
-      ? add('market', { group: 'السوق', title: 'ما يبحث عنه الناس حول قطاعك', value: related, label: 'estimated', source: SRC, note: 'بحوث مرتبطة يقترحها Google؛ مؤشر اهتمام وليست أحجام بحث أو ترندًا مؤكدًا.' })
+      ? add('market', { group: 'السوق', title: 'ما يبحث عنه الناس حول قطاعك', value: related, label: 'estimated', source: SRC, note: 'من اقتراحات البحث والبحوث المرتبطة وأسئلة «يسأل الناس أيضًا» في Google؛ مؤشر اهتمام وليست أحجام بحث.' })
       : add('market', { group: 'السوق', title: 'ما يبحث عنه الناس حول قطاعك', value: null, label: 'unavailable', source: SRC, note: 'لم يقترح Google بحوثًا مرتبطة لهذه العبارات.' });
   }
 
   // Prices across platforms (Google Shopping lists Amazon, Noon and stores). Matching is by name: always an estimate.
   if (!hasSearch) {
     yield add('prices', { group: 'الأسعار', title: 'أسعارك مقابل السوق', value: null, label: 'unavailable', source: 'Google Shopping', note: 'مزود البحث غير مفعّل في هذه النسخة.' });
+  } else if (intel && !intel.priced.length && intel.sectorShop && intel.sectorShop.length) {
+    const offers = intel.sectorShop.filter((o) => !o.link || hostOf(o.link) !== ownHost);
+    yield add('prices', { group: 'الأسعار', title: 'خريطة أسعار قطاعك', value: [{ product: `«${q}» في Google Shopping`, own: null, currency: 'SAR', stats: priceStats(offers.map((o) => o.price)), offers: offers.slice(0, 8) }], label: 'estimated', source: 'Google Shopping (السعودية) عبر Serper', note: 'لم نجد أسعارك المعلنة لنقارنها، فهذه أسعار ما يعرضه Google Shopping لعبارة قطاعك: من يبيع وبكم. نطاق عام وليس مقارنة منتج بمنتج.' });
   } else if (!intel || !intel.priced.length) {
     yield add('prices', { group: 'الأسعار', title: 'أسعارك مقابل السوق', value: null, label: 'unavailable', source: page.url, note: 'لم نجد منتجات بأسعار معلنة في الصفحة الرئيسية ولا في صفحات المنتجات التي فتحناها.' });
   } else {
@@ -310,8 +339,14 @@ export async function* runScan({ input, sectorQuery, keywords }, env) {
     yield add('prices', { group: 'الأسعار', title: 'أسعارك مقابل السوق', value: rows, label: 'estimated', source: 'Google Shopping (السعودية) عبر Serper', note: 'المطابقة بالاسم؛ قد لا تكون المنتجات متطابقة تمامًا. الأسعار كما عرضها Google لحظة الفحص.' });
   }
 
-  // Moves and offers need two snapshots in time; one scan cannot show them.
-  yield add('moves', { group: 'السوق', title: 'تحركات المنافسين وعروضهم', value: null, label: 'unavailable', source: '—', note: 'الحركة فرق بين لقطتين. تظهر في «رصد» بعد مقارنة فحص اليوم بفحص لاحق.' });
+  // Moves: what changed since the previous reading of the same host.
+  const prev = await getPrevious(env, url.hostname.toLowerCase()).catch(() => null);
+  if (!prev) {
+    yield add('moves', { group: 'السوق', title: 'ما تغيّر منذ آخر قراءة', value: null, label: 'unavailable', source: '—', note: 'هذه أول قراءة محفوظة لهذا الموقع. الحركة فرق بين لقطتين: أعد القراءة بعد أيام لترى ما تحرك عندك وعند منافسيك.' });
+  } else {
+    const changes = diffReadings(prev.events, findings);
+    yield add('moves', { group: 'السوق', title: 'ما تغيّر منذ آخر قراءة', value: { since: prev.createdAt, changes }, label: 'confirmed', source: `مقارنة بقراءة ${prev.createdAt.slice(0, 10)}`, note: changes.length ? undefined : 'لم يتغير شيء مما نقيسه منذ القراءة السابقة.' });
+  }
 
   yield* finish();
 
@@ -321,4 +356,40 @@ export async function* runScan({ input, sectorQuery, keywords }, env) {
     yield { type: 'baseline', items: baselineFrom(findings) };
     yield { type: 'done', ms: Date.now() - started, findings: findings.length, agent: USER_AGENT, engine: ENGINE };
   }
+}
+
+// Compare two readings of the same host. Only fields both readings measured are compared.
+export function diffReadings(prevEvents, nowFindings) {
+  const pick = (list) => Object.fromEntries(list.map((f) => [f.key, f]));
+  const a = pick(prevEvents.filter((e) => e.type === 'finding').map((e) => e.finding));
+  const b = pick(nowFindings);
+  const out = [];
+  const ok = (k) => a[k] && b[k] && a[k].label !== 'unavailable' && b[k].label !== 'unavailable';
+  if (ok('visibility') && a.visibility.value.query === b.visibility.value.query && a.visibility.value.position !== b.visibility.value.position) {
+    out.push(`ترتيبك لعبارة «${b.visibility.value.query}»: ${a.visibility.value.position ?? 'خارج أول 10'} ← ${b.visibility.value.position ?? 'خارج أول 10'}`);
+  }
+  if (ok('competitors')) {
+    const ha = new Set((a.competitors.value || []).map((c) => c.host)), hb = new Set((b.competitors.value || []).map((c) => c.host));
+    const inn = [...hb].filter((h) => !ha.has(h)), outt = [...ha].filter((h) => !hb.has(h));
+    if (inn.length) out.push(`ظهر في نتائج قطاعك: ${inn.join('، ')}`);
+    if (outt.length) out.push(`خرج من نتائج قطاعك: ${outt.join('، ')}`);
+  }
+  if (ok('psi') && a.psi.value.score != null && b.psi.value.score != null && a.psi.value.score !== b.psi.value.score) {
+    out.push(`أداء الجوال: ${a.psi.value.score} ← ${b.psi.value.score}`);
+  }
+  if (ok('meta') && a.meta.value.title !== b.meta.value.title) out.push('تغيّر عنوان صفحتك الرئيسية');
+  if (ok('offers')) {
+    const oa = new Map((a.offers.value || []).map((x) => [x.host, new Set(x.offers)]));
+    for (const x of b.offers.value || []) {
+      const fresh = x.offers.filter((o) => !(oa.get(x.host) || new Set()).has(o));
+      if (fresh.length) out.push(`عرض جديد عند ${x.host}: «${fresh[0]}»`);
+    }
+  }
+  if (ok('prices') && Array.isArray(a.prices.value) && Array.isArray(b.prices.value)) {
+    for (const r of b.prices.value) {
+      const o = a.prices.value.find((x) => x.product === r.product);
+      if (o && o.stats && r.stats && o.stats.median !== r.stats.median) out.push(`وسيط سوق «${r.product}»: ${o.stats.median} ← ${r.stats.median}`);
+    }
+  }
+  return out;
 }

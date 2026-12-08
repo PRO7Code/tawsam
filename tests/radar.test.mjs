@@ -71,3 +71,16 @@ test('sector guess and product page price', async () => {
   const p = productFromPage('<meta property="og:title" content="خلاط"><meta property="product:price:amount" content="149.00"><meta property="product:price:currency" content="SAR">', 'https://s.sa/p/1');
   assert.equal(p.price, '149.00');
 });
+
+test('competitor offers and change tracking', async () => {
+  const { offersFrom, diffReadings } = await import('../src/scan.js');
+  const o = offersFrom('<div>خصم 20% على الأجهزة</div><p>من نحن</p><span>شحن مجاني فوق 200 ريال</span>');
+  assert.deepEqual(o, ['خصم 20% على الأجهزة', 'شحن مجاني فوق 200 ريال']);
+  const prev = [{ type: 'finding', finding: { key: 'competitors', label: 'estimated', value: [{ host: 'a.sa' }] } },
+    { type: 'finding', finding: { key: 'offers', label: 'confirmed', value: [{ host: 'a.sa', offers: ['خصم 10%'] }] } }];
+  const now = [{ key: 'competitors', label: 'estimated', value: [{ host: 'a.sa' }, { host: 'b.sa' }] },
+    { key: 'offers', label: 'confirmed', value: [{ host: 'a.sa', offers: ['خصم 30%'] }] }];
+  const d = diffReadings(prev, now);
+  assert.ok(d.some((x) => x.includes('b.sa')));
+  assert.ok(d.some((x) => x.includes('خصم 30%')));
+});

@@ -2,7 +2,7 @@
 // Signals are real scan findings: each one is queued when its event arrives and revealed when the arm passes it.
 export const SECTORS = ['بيتك', 'الظهور والكلمات', 'المنافسون', 'الأسعار', 'السوق'];
 export const SECTOR_OF = { page: 0, meta: 0, schema: 0, platform: 0, sitemap: 0, social: 0, products: 0, app: 0, psi: 0,
-  visibility: 1, keywords: 1, competitors: 2, competitor_seo: 2, prices: 3, market: 4, moves: 4 };
+  visibility: 1, keywords: 1, competitors: 2, competitor_seo: 2, prices: 3, market: 4, offers: 4, moves: 4 };
 
 const TAU = Math.PI * 2;
 const cl = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
