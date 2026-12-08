@@ -198,7 +198,18 @@ export async function* runScan({ input, sectorQuery, keywords }, env) {
   const platform = detectPlatform(page.body);
   const ownHost = url.hostname.replace(/^www\./, '');
   const hasSearch = Boolean(env.SERPER_API_KEY);
-  const guess = guessQueries(x.title, ownHost);
+  let guess = guessQueries(x.title, ownHost);
+  // Sites rendered by JavaScript send an empty page (no title). Read how Google
+  // lists the site instead, so the sector can still be guessed.
+  if (!guess.sector && hasSearch) {
+    const g = await webSearchRaw(`site:${ownHost}`, env, 5).catch(() => null);
+    const hit = g && g.organic.find((r) => hostOf(r.link) === ownHost) || (g && g.organic[0]);
+    if (hit) {
+      const lead = String(hit.snippet || '').split(/[.!؟\n]/)[0].trim();
+      const fromGoogle = guessQueries(lead ? `${hit.title} | ${lead}` : hit.title, ownHost);
+      guess = { brand: guess.brand || fromGoogle.brand, sector: fromGoogle.sector || null };
+    }
+  }
   const typedQ = String(sectorQuery || '').trim().slice(0, 80);
   const q = typedQ || guess.sector || '';
   const qGuessed = !typedQ && Boolean(q);
